@@ -158,7 +158,13 @@ public class ShowClubTableScreenScript : MonoBehaviour
         ClubContext.OnPoolChipsChanged += OnPoolChipsChanged;
         ClubWallet.OnChanged += OnClubChipsChanged;
         ClubSocketHandler.OnNewApplication += HandleApplicant;
-        LoadApplications().Forget();
+
+        // Coming back to this screen: refresh applications. On scene entry OnEnable
+        // runs before ShowData has set the club, and ShowData loads them itself —
+        // calling here too sent the same request twice.
+        if (ClubListData != null)
+            LoadApplications().Forget();
+
         _polling = true;
         PollTables().Forget();
     }
@@ -624,7 +630,10 @@ public class ShowClubTableScreenScript : MonoBehaviour
             ClearTables();
         }
 
-        List<ClubTableData> tables = await AuthManager.Instance.GetClubTablesAsync(clubId);
+        // Started when the club was tapped, so it's usually done (or close) by now.
+        List<ClubTableData> tables = ClubTablesPrefetch.TryTake(clubId, out var prefetched)
+            ? await prefetched
+            : await AuthManager.Instance.GetClubTablesAsync(clubId);
 
         // Drop the result if the screen is gone or another club was opened meanwhile.
         if (this == null || ClubListData == null || ClubListData.ClubId != clubId)
@@ -645,6 +654,9 @@ public class ShowClubTableScreenScript : MonoBehaviour
                 ApplyVariantFilter();
             }
         }
+
+        Debug.Log($"[ClubOpen] tables {(tables != null ? tables.Count.ToString() : "fetch failed")} " +
+                  $"shown {ClubContext.SinceOpenRequested} after tap (cached first: {showingCached})");
 
         // Arrived from a scrolling message's Go.
         string joinTableId = ClubContext.JoinTableOnEntry;

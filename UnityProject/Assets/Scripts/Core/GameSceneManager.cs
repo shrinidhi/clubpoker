@@ -183,6 +183,8 @@ namespace ClubPoker.Core
             // Report 0% progress
             OnLoadingProgress?.Invoke(0f);
 
+            float loadStartedAt = Time.realtimeSinceStartup;
+
             // Load new scene
             AsyncOperationHandle<SceneInstance> loadHandle =
                 Addressables.LoadSceneAsync(sceneAddress, LoadSceneMode.Single);
@@ -198,12 +200,14 @@ namespace ClubPoker.Core
             {
                 _currentSceneInstance = loadHandle.Result;
 
-                // Report 100% progress
+                // Report 100% progress. No extra wait here: LoadingScreen already
+                // stays up for its own minimumDisplayTime, so a fixed delay only
+                // added half a second to every scene change.
                 OnLoadingProgress?.Invoke(1f);
-                yield return new WaitForSeconds(0.5f);
                 OnLoadingComplete?.Invoke();
 
-                Debug.Log($"[GameSceneManager] Successfully loaded: {sceneAddress}");
+                Debug.Log($"[GameSceneManager] Loaded {sceneAddress} in " +
+                          $"{Time.realtimeSinceStartup - loadStartedAt:0.00}s");
             }
             else
             {

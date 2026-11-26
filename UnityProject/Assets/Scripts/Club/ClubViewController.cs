@@ -110,7 +110,10 @@ public class ClubViewController : MonoBehaviour
         // Entry from MainMenu: ShowClubPanelScript stored the tapped club in
         // ClubContext before loading this scene. Open it as the home screen.
         if (ClubContext.SelectedClub != null)
+        {
+            Debug.Log($"[ClubOpen] scene started {ClubContext.SinceOpenRequested} after tap");
             OpenClubTable(ClubContext.SelectedClub);
+        }
     }
 
     private void OnEnable()

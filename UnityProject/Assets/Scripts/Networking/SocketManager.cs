@@ -95,13 +95,17 @@ namespace ClubPoker.Networking
 
         // Server said "too many failed authentication attempts". Every attempt
         // during the block counts against us, so don't make any until this time.
-        private const float           RATE_LIMIT_BACKOFF_SECONDS = 60f;
+        // The wait doubles each time the server is still blocking when we come
+        // back (1 → 2 → 4 → 8 min) and resets once a connection authenticates.
+        //
+        // Silent on purpose: this happens on background reconnects (unlocking the
+        // phone), not when the player logs in, so a "too many login attempts" toast
+        // was wrong — and re-shown on every attempt, it never seemed to go away.
+        private const float           RATE_LIMIT_BACKOFF_SECONDS     = 60f;
+        private const float           RATE_LIMIT_MAX_BACKOFF_SECONDS = 480f;
         private float                 _rateLimitedUntil;
-
-        // The "too many login attempts" toast is shown once per block. Every
-        // skipped connect used to re-show it, so a screen that kept trying (poll,
-        // refresh, resume) kept the toast up until the app was restarted.
-        private bool                  _rateLimitToastShown;
+        private int                   _rateLimitStrikes;
+        private Coroutine             _rateLimitRetryCoroutine;
 
         // Set the first time the socket authenticates. Before that there's no
         // "dropped" socket to restore — see RestoreIdleSocketRoutine.
@@ -578,8 +582,9 @@ namespace ClubPoker.Networking
 
                         _reconnectAttempts       = 0;
                         _authRejectionsThisCycle = 0;
-                        _rateLimitToastShown     = false;
+                        _rateLimitStrikes        = 0;
                         _hasBeenConnected        = true;
+                        StopRateLimitRetry();
 
                         SetState(SocketConnectionState.Connected);
 
@@ -680,10 +685,16 @@ namespace ClubPoker.Networking
 
             if (rateLimited)
             {
-                Debug.LogError($"[SocketManager] Server is blocking logins (rate limit) — " +
-                               $"no attempts for {RATE_LIMIT_BACKOFF_SECONDS}s. Server: {msg}");
-                _rateLimitedUntil = Time.realtimeSinceStartup + RATE_LIMIT_BACKOFF_SECONDS;
-                ShowRateLimitToastOnce();
+                _rateLimitStrikes++;
+                float backoff = Mathf.Min(
+                    RATE_LIMIT_BACKOFF_SECONDS * Mathf.Pow(2f, _rateLimitStrikes - 1),
+                    RATE_LIMIT_MAX_BACKOFF_SECONDS);
+
+                Debug.LogError($"[SocketManager] Server is blocking logins (rate limit, " +
+                               $"strike {_rateLimitStrikes}) — retrying silently in {backoff}s. " +
+                               $"Server: {msg}");
+                _rateLimitedUntil = Time.realtimeSinceStartup + backoff;
+                ScheduleRateLimitRetry();
 
                 if (_intentionalDisconnect)
                     return;
@@ -750,23 +761,56 @@ namespace ClubPoker.Networking
         {
             float left = _rateLimitedUntil - Time.realtimeSinceStartup;
             if (left <= 0f)
-            {
-                _rateLimitToastShown = false;
                 return false;
-            }
 
             Debug.LogWarning($"[SocketManager] Server login block — not connecting for another {Mathf.CeilToInt(left)}s.");
-            ShowRateLimitToastOnce();
             OnRateLimited?.Invoke();
             return true;
         }
 
-        private void ShowRateLimitToastOnce()
+        /// <summary>
+        /// Reconnect by itself once the block lifts — nothing else would: the idle
+        /// restore only runs on resume, and the table screen has already given up.
+        /// Survives Disconnect() on purpose (the table calls it when it gives up);
+        /// a logout is told apart by its cleared token.
+        /// </summary>
+        private void ScheduleRateLimitRetry()
         {
-            if (_rateLimitToastShown)
+            StopRateLimitRetry();
+            _rateLimitRetryCoroutine = StartCoroutine(RateLimitRetryRoutine());
+        }
+
+        private void StopRateLimitRetry()
+        {
+            if (_rateLimitRetryCoroutine == null)
                 return;
-            _rateLimitToastShown = true;
-            ToastEvents.Show(GameMessages.LoginRateLimited);
+            StopCoroutine(_rateLimitRetryCoroutine);
+            _rateLimitRetryCoroutine = null;
+        }
+
+        private IEnumerator RateLimitRetryRoutine()
+        {
+            // Realtime: keeps counting across the phone being locked.
+            while (Time.realtimeSinceStartup < _rateLimitedUntil)
+                yield return new WaitForSecondsRealtime(
+                    Mathf.Max(0.5f, _rateLimitedUntil - Time.realtimeSinceStartup));
+
+            _rateLimitRetryCoroutine = null;
+
+            // Already back (a resume or a screen reconnected first), or logged out.
+            if (_state != SocketConnectionState.Disconnected)
+                yield break;
+
+            string token = ApiClient.Instance != null ? ApiClient.Instance.AccessToken : null;
+            if (string.IsNullOrEmpty(token))
+                yield break;
+
+            Debug.Log("[SocketManager] Login block over — reconnecting.");
+
+            if (!string.IsNullOrEmpty(_currentTableId))
+                StartReconnection();
+            else
+                Connect(token);
         }
 
         #endregion

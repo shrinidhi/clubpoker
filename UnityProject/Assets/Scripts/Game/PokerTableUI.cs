@@ -605,7 +605,10 @@ namespace ClubPoker.Game
                 return;
 
             Debug.LogWarning("[PokerTableUI] Connection lost: socket login rate-limited.");
-            ExitConnectionLost(GameMessages.LoginRateLimited).Forget();
+            // Plain "Connection lost": the player didn't try to log in, so a "too many
+            // login attempts" message is wrong here. SocketManager reconnects by
+            // itself once the server's block lifts.
+            ExitConnectionLost().Forget();
         }
 
         private void SetReconnectingOverlay(bool visible)
@@ -1183,11 +1186,45 @@ namespace ClubPoker.Game
         /// buy-in and nothing else, so the server picks the seat — the player lands
         /// wherever it puts them, and the next state_update draws that.
         /// </summary>
+        /// <summary>Raised when "+" is tapped on a club table that has no engine table
+        /// yet — only the club buy-in can create it, so TableMenuController reopens
+        /// that instead of the plain take-seat flow.</summary>
+        public static event System.Action ClubBuyInRequested;
+
+        /// <summary>
+        /// A club table nobody has started: draw its empty seats from the row's size
+        /// (there's no state_update to draw them from) so the "+" is there to buy in
+        /// with. False if the size isn't known — nothing could be drawn.
+        /// </summary>
+        public bool ShowEmptyTableForBuyIn(int maxPlayers)
+        {
+            if (maxPlayers <= 0 || emptySeatPrefab == null)
+                return false;
+
+            _tableMaxPlayers = maxPlayers;
+            currentSlots = GetSlotsByMaxPlayers(maxPlayers);
+            if (currentSlots == null)
+                return false;
+
+            BuildEmptySeats();
+            SyncEmptySeats();
+            SetWaitingForPlayers(true);
+            return true;
+        }
+
         private void OnEmptySeatTapped(int seat)
         {
             string tableId = SocketManager.Instance != null
                 ? SocketManager.Instance.CurrentTableId
                 : null;
+
+            // No table behind this club row yet: the club buy-in creates it.
+            if (string.IsNullOrEmpty(tableId) && TableContext.IsClub && ClubSeatFlow.Row != null)
+            {
+                Debug.Log($"[EmptySeat] '+' tapped on seat {seat} — club table not started, opening club buy-in");
+                ClubBuyInRequested?.Invoke();
+                return;
+            }
 
             Debug.Log($"[EmptySeat] '+' tapped on seat {seat} — claiming (server picks the seat)");
 

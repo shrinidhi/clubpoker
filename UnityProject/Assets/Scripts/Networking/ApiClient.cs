@@ -321,8 +321,14 @@ namespace ClubPoker.Networking
                     Debug.Log($"[ApiClient] 401 received. ErrorCode: '{errorCode}'"); // ← add this
                     // A009: forgot-password reset token invalid; A010: Google token not
                     // verified — sign-in failures, not an expired session.
+                    // A008 wrong password, A011 provider not configured, A014 wrong
+                    // provider/account: self-exclusion re-verification answers. A
+                    // refresh + resend can't change them (and a failed refresh would
+                    // log the player out over a mistyped password).
                     bool isCredentialError = errorCode == "A006" || errorCode == "A007" ||
-                                             errorCode == "A009" || errorCode == "A010";
+                                             errorCode == "A008" || errorCode == "A009" ||
+                                             errorCode == "A010" || errorCode == "A011" ||
+                                             errorCode == "A014";
 
                     Debug.Log($"[ApiClient] isCredentialError: {isCredentialError}"); // ← add this
 

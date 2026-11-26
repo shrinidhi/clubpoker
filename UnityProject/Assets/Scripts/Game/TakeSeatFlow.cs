@@ -52,7 +52,10 @@ namespace ClubPoker.Game
         /// <summary>Raised when a claim starts and ends, so the "+" buttons can grey out.</summary>
         public static event Action<bool> OnInFlightChanged;
 
-        public static async UniTask ClaimSeatAsync(string tableId)
+        /// <param name="alwaysAsk">Show the buy-in popup even when there's a last
+        /// stack to repeat. Used after busting out: the stack we had before the
+        /// final hand isn't an amount to charge without asking.</param>
+        public static async UniTask ClaimSeatAsync(string tableId, bool alwaysAsk = false)
         {
             if (_inFlight)
                 return;
@@ -108,7 +111,7 @@ namespace ClubPoker.Game
                 // One tap, no dialog: buy back in for the stack we left with. The
                 // player already chose that amount when they sat down, and being
                 // asked again on the way back is a question with an obvious answer.
-                int autoAmount = AutoBuyInAmount(limits);
+                int autoAmount = alwaysAsk ? 0 : AutoBuyInAmount(limits);
 
                 if (autoAmount > 0)
                 {
@@ -194,7 +197,7 @@ namespace ClubPoker.Game
         /// No state at all is treated as "running": refusing to seat is recoverable,
         /// charging a buy-in the server then rejects is not.
         /// </summary>
-        private static bool IsHandRunning()
+        public static bool IsHandRunning()
         {
             string gameState = GameStateManager.Instance != null
                 ? GameStateManager.Instance.CurrentState?.GameState

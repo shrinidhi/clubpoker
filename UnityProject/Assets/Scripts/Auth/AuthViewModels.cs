@@ -52,6 +52,21 @@ namespace ClubPoker.Auth
     public class RegisterResult : AuthResult { }
 
     /// <summary>
+    /// Returned by AuthManager.VerifySelfExclusion…Async(). VerificationToken is
+    /// short-lived and goes straight into SelfExcludeAsync.
+    /// </summary>
+    public class SelfExclusionVerifyResult : AuthResult
+    {
+        public string VerificationToken { get; set; }
+
+        public static SelfExclusionVerifyResult Ok(string token) =>
+            new SelfExclusionVerifyResult { Success = true, VerificationToken = token };
+
+        public new static SelfExclusionVerifyResult Fail(string code, string message) =>
+            new SelfExclusionVerifyResult { Success = false, ErrorCode = code, ErrorMessage = message };
+    }
+
+    /// <summary>
     /// Returned by AuthManager.RequestPasswordResetAsync().
     /// DevCode is the emailed code — dev server only, null in prod.
     /// </summary>
@@ -122,6 +137,10 @@ namespace ClubPoker.Auth
         // True once /profile/full has loaded for this session. Lets screens fetch it
         // at most once even when the fields they want come back null.
         public bool HasFullProfile { get; set; }
+
+        // How the account signs in: "google" | "facebook" | "apple", or null for
+        // username + password. Set on a social login and from /profile/full.
+        public string AuthProvider { get; set; }
 
         /// <summary>Name to show the player: nickname (display name) once set,
         /// username until then. Username stays the login handle.</summary>

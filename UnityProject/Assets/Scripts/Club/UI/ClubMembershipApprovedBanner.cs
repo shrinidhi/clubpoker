@@ -454,6 +454,7 @@ public class ClubMembershipApprovedBanner : MonoBehaviour
 
         // Set the exact approved club as selected club.
         ClubContext.SelectClub(club);
+        ClubTablesPrefetch.Start(club.ClubId);   // runs while the scene loads
 
         Debug.Log(
             "[ClubMembershipApprovedBanner] Selected Club: " +

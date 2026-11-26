@@ -356,6 +356,19 @@ namespace ClubPoker.UI
                     int seconds = result.LockoutRemainingSeconds ?? 60;
                     ShowLockout(seconds);
                     break;
+
+                case AuthManager.AccountExcludedCode:
+                    // Self-excluded or banned. AuthManager already forgot the saved
+                    // login; empty the form too, so nothing invites another try.
+                    // The server's text says excluded vs banned — show it as sent.
+                    emailInput.SetTextWithoutNotify(string.Empty);
+                    passwordInput.SetTextWithoutNotify(string.Empty);
+                    _passwordPrefilled = false;
+                    rememberMeToggle.isOn = false;
+                    ShowGeneralError(string.IsNullOrEmpty(result.ErrorMessage)
+                        ? Loc.Error(result.ErrorCode, null)
+                        : result.ErrorMessage);
+                    break;
                 case "N001":
                     // N001 = no usable answer from the server: no internet OR the
                     // server is down/unreachable. Only blame the player's

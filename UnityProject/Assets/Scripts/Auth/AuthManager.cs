@@ -217,6 +217,10 @@ namespace ClubPoker.Auth
         /// A006    → wrong password, view shows inline error on password field.
         /// A007    → account locked, view shows lockout countdown timer.
         /// </summary>
+        /// <summary>Login refused (403): the account is self-excluded or banned. The
+        /// server's message says which; never retried.</summary>
+        public const string AccountExcludedCode = "A015";
+
         /// <param name="emailOrUsername">Contains '@' → sent as email, else as username.</param>
         public async UniTask<LoginResult> LoginAsync(
             string emailOrUsername, string password, bool rememberMe = true)
@@ -255,6 +259,24 @@ namespace ClubPoker.Auth
                     ErrorCode = e.Code,
                     ErrorMessage = e.Message,
                     LockoutRemainingSeconds = e.LockoutRemainingSeconds
+                };
+            }
+            catch (ApiException e) when (e.Code == AccountExcludedCode)
+            {
+                // Self-excluded or banned: this account can't log in again, so stop
+                // anything from trying — the Login prefill (remembered login +
+                // password) and a stored session Splash would try at every start.
+                Debug.LogWarning($"[AuthManager] Login refused, account excluded/banned: {e.Message}");
+
+                TokenStore.SaveRememberedLogin(null);
+                TokenStore.SaveRememberedPassword(null);
+                ClearLocalSession();
+
+                return new LoginResult
+                {
+                    Success = false,
+                    ErrorCode = e.Code,
+                    ErrorMessage = e.Message
                 };
             }
             catch (AuthException e) when (e.Code == "A006")
@@ -522,6 +544,10 @@ namespace ClubPoker.Auth
 
                 // Social sign-ins stay signed in — there's no Remember Me for them.
                 StartSession(data, rememberMe: true);
+
+                // Self-exclusion re-verifies through the same provider.
+                if (Session != null)
+                    Session.AuthProvider = ProviderName(provider);
 
                 Debug.Log($"[AuthManager] {provider} login success. User: {data.Player.Username}");
 
@@ -868,6 +894,11 @@ namespace ClubPoker.Auth
                     Session.HasFullProfile = true;
                     Session.PlayerCode = profile.PlayerCode;
 
+                    // Only overwrite with a value: a server that doesn't send the
+                    // field yet must not wipe what the social login recorded.
+                    if (!string.IsNullOrEmpty(profile.AuthProvider))
+                        Session.AuthProvider = profile.AuthProvider.ToLowerInvariant();
+
                     if (!string.IsNullOrEmpty(profile.Nickname))
                         Session.Nickname = profile.Nickname;
 
@@ -1153,15 +1184,104 @@ namespace ClubPoker.Auth
             return result;
         }
 
+        // ── Self-exclusion (two steps) ───────────────────────────────────────
+        // 1. POST /api/auth/self-exclusion/verify — re-prove identity → verificationToken
+        // 2. POST /api/auth/self-exclusion { confirmed, verificationToken }
+        // Both fail with V011 while the player is still in any club.
+
+        private static string ProviderName(SocialProvider provider) => provider switch
+        {
+            SocialProvider.Google   => "google",
+            SocialProvider.Facebook => "facebook",
+            _                       => "apple"
+        };
+
+        /// <summary>The social provider this account signs in with, or null for a
+        /// username + password account (re-verifies with the password).</summary>
+        public SocialProvider? AccountSocialProvider => Session?.AuthProvider switch
+        {
+            "google"   => SocialProvider.Google,
+            "facebook" => SocialProvider.Facebook,
+            "apple"    => SocialProvider.Apple,
+            _          => (SocialProvider?)null
+        };
+
+        /// <summary>Step 1 for a username account: { password }.</summary>
+        public UniTask<SelfExclusionVerifyResult> VerifySelfExclusionWithPasswordAsync(string password) =>
+            VerifySelfExclusionAsync(new SelfExclusionVerifyRequest { Password = password });
+
         /// <summary>
-        /// POST /api/auth/self-exclusion { confirmed: true } — deletes the account for
-        /// good; chips and diamonds are forfeited. After a success the popup says so,
-        /// then calls <see cref="CompleteSelfExclusion"/>.
+        /// Step 1 for a social account: run the provider's native sign-in again and
+        /// send its token { provider, token }. ErrorCode "CANCELLED" = the player
+        /// closed the provider's sign-in; show nothing.
         /// </summary>
-        public UniTask<AuthResult> SelfExcludeAsync() =>
+        public async UniTask<SelfExclusionVerifyResult> VerifySelfExclusionWithProviderAsync(
+            SocialProvider provider)
+        {
+            SocialTokenResult signIn = await _socialProviders[provider].SignInAsync();
+
+            if (signIn.Cancelled)
+                return SelfExclusionVerifyResult.Fail("CANCELLED", null);
+
+            if (!signIn.Success)
+            {
+                Debug.LogWarning($"[AuthManager] Self-exclusion {provider} sign-in failed: {signIn.Error}");
+                // Same meaning as the server's A010: the provider sign-in didn't work.
+                return SelfExclusionVerifyResult.Fail("A010", signIn.Error);
+            }
+
+            return await VerifySelfExclusionAsync(new SelfExclusionVerifyRequest
+            {
+                Provider = ProviderName(provider),
+                Token    = signIn.Token
+            });
+        }
+
+        private async UniTask<SelfExclusionVerifyResult> VerifySelfExclusionAsync(
+            SelfExclusionVerifyRequest request)
+        {
+            SelfExclusionVerifyResponse response = null;
+
+            AuthResult result = await ForResultAsync(async () =>
+                response = await ApiClient.Instance.Post<SelfExclusionVerifyResponse>(
+                    "/api/auth/self-exclusion/verify", request), "Self-exclusion verify");
+
+            if (!result.Success)
+                return SelfExclusionVerifyResult.Fail(result.ErrorCode, result.ErrorMessage);
+
+            if (string.IsNullOrEmpty(response?.VerificationToken))
+                return SelfExclusionVerifyResult.Fail("N001", Loc.Get("something_went_wrong"));
+
+            return SelfExclusionVerifyResult.Ok(response.VerificationToken);
+        }
+
+        /// <summary>
+        /// Step 2: POST /api/auth/self-exclusion { confirmed: true, verificationToken }
+        /// — deletes the account for good; chips and diamonds are forfeited. After a
+        /// success the popup says so, then calls <see cref="CompleteSelfExclusion"/>.
+        /// </summary>
+        public UniTask<AuthResult> SelfExcludeAsync(string verificationToken) =>
             ForResultAsync(() => ApiClient.Instance.Post<SelfExclusionResponse>(
                 "/api/auth/self-exclusion",
-                new SelfExclusionRequest { Confirmed = true }), "Self-exclusion");
+                new SelfExclusionRequest { Confirmed = true, VerificationToken = verificationToken }),
+                "Self-exclusion");
+
+        private void RememberClubCount(int count)
+        {
+            _lastClubCount = count;
+            _lastClubCountPlayerId = Session?.Id;
+        }
+
+        /// <summary>
+        /// True if the player is in any club — self-exclusion is refused (V011)
+        /// until they leave or disband every one. False when the list can't be
+        /// loaded: the server still enforces it.
+        /// </summary>
+        public async UniTask<bool> IsInAnyClubAsync()
+        {
+            List<ClubListData> clubs = await GetClubsAsync();
+            return clubs != null && clubs.Count > 0;
+        }
 
         /// <summary>
         /// The account is gone: wipe everything saved on this device — device
@@ -1866,6 +1986,20 @@ namespace ClubPoker.Auth
         }
 
 
+        // Club count from the last successful /api/clubs, and whose it is — the home
+        // screen fetches the list anyway, so screens that only need "in a club?"
+        // (self-exclusion) can answer at once instead of waiting on a request.
+        private int? _lastClubCount;
+        private string _lastClubCountPlayerId;
+
+        /// <summary>How many clubs the player was in at the last successful club-list
+        /// fetch this session, or null if unknown. May be out of date — confirm with
+        /// <see cref="GetClubsAsync"/>.</summary>
+        public int? LastKnownClubCount =>
+            _lastClubCountPlayerId != null && _lastClubCountPlayerId == Session?.Id
+                ? _lastClubCount
+                : null;
+
         public async UniTask<List<ClubListData>> GetClubsAsync()
         {
             try
@@ -1876,10 +2010,12 @@ namespace ClubPoker.Auth
                 if (response == null || response.Clubs == null)
                 {
                     Debug.LogWarning("No Clubs Found");
+                    RememberClubCount(0);
                     return new List<ClubListData>();
                 }
 
                 Debug.Log("✅ Clubs Count: " + response.Clubs.Count);
+                RememberClubCount(response.Clubs.Count);
 
                 return response.Clubs;
             }

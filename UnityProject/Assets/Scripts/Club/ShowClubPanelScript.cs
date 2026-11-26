@@ -853,6 +853,7 @@ public class ShowClubPanelScript : MonoBehaviour, IBeginDragHandler, IDragHandle
             ClubSocketHandler.Instance.JoinClubPage(club.ClubId);
         }
         ClubContext.SelectClub(club);
+        ClubTablesPrefetch.Start(club.ClubId);   // runs while the scene loads
         {
             GameSceneManager.Instance.LoadScene(SCENE_CLUB);
         }

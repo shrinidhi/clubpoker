@@ -95,6 +95,19 @@ namespace ClubPoker.UI
 
      
 
+        /// <summary>
+        /// What this buy-in is paid from: club chips on a club table, the wallet
+        /// otherwise. Null when the club balance isn't loaded for this club — the
+        /// server checks it anyway, and refusing on a guess would be worse.
+        /// </summary>
+        private static int? AvailableForBuyIn()
+        {
+            if (!TableContext.IsClub)
+                return AuthManager.Instance.Session.WalletChips;
+
+            return ClubWallet.ClubId == TableContext.ClubId ? ClubWallet.Chips : (int?)null;
+        }
+
         private async void OnJoinButtonClicked()
         {
             if (!Validate(out int amount)) return;
@@ -152,7 +165,8 @@ namespace ClubPoker.UI
                 return false;
             }
 
-            if (amount > AuthManager.Instance.Session.WalletChips)
+            int? available = AvailableForBuyIn();
+            if (available.HasValue && amount > available.Value)
             {
                 ShowError(Loc.Get("not_enough_balance"));
                 Shake();

@@ -202,6 +202,11 @@ namespace ClubPoker.Networking.Models
 
         [JsonProperty("selfExcludedAt")]
         public string SelfExcludedAt { get; set; }
+
+        /// "google" | "facebook" | "apple" for social accounts; null for a
+        /// username + password account. Decides how self-exclusion re-verifies.
+        [JsonProperty("authProvider")]
+        public string AuthProvider { get; set; }
     }
 
     public class UpdateProfileResponse
@@ -347,10 +352,34 @@ namespace ClubPoker.Networking.Models
         [JsonProperty("newPassword")] public string NewPassword { get; set; }
     }
 
-    /// POST /api/auth/self-exclusion
+    /// POST /api/auth/self-exclusion/verify — step 1, re-prove identity.
+    /// Username account: { password }. Social account: { provider, token }.
+    public class SelfExclusionVerifyRequest
+    {
+        [JsonProperty("password", NullValueHandling = NullValueHandling.Ignore)]
+        public string Password { get; set; }
+
+        /// "google" | "facebook" | "apple"
+        [JsonProperty("provider", NullValueHandling = NullValueHandling.Ignore)]
+        public string Provider { get; set; }
+
+        /// Google idToken, Facebook accessToken, Apple identityToken.
+        [JsonProperty("token", NullValueHandling = NullValueHandling.Ignore)]
+        public string Token { get; set; }
+    }
+
+    public class SelfExclusionVerifyResponse
+    {
+        /// Short-lived (expiresIn, e.g. "10 minutes"); required by /self-exclusion.
+        [JsonProperty("verificationToken")] public string VerificationToken { get; set; }
+        [JsonProperty("expiresIn")] public string ExpiresIn { get; set; }
+    }
+
+    /// POST /api/auth/self-exclusion — step 2.
     public class SelfExclusionRequest
     {
         [JsonProperty("confirmed")] public bool Confirmed { get; set; }
+        [JsonProperty("verificationToken")] public string VerificationToken { get; set; }
     }
 
     public class SelfExclusionResponse

@@ -9,24 +9,30 @@ namespace ClubPoker.Game
     /// on the backend, which has no field for it yet — when that lands, only Load()
     /// and Save() change and nothing else has to move.
     ///
-    /// Deliberately not per-table: the reference client treats these as a player
-    /// preference that follows you between tables.
+    /// Auto rebuy is per table: it starts off at the default threshold on every new
+    /// table (see <see cref="ResetForNewTable"/>). It's still saved so a held seat
+    /// shows what the server is running after a reconnect or app restart. Auto
+    /// withdraw stays a player preference that follows you between tables.
     /// </summary>
     public static class AutoRebuySettings
     {
-        private const string KEY_REBUY_ON     = "autoRebuy.enabled";
+        // ".v2": auto rebuy used to default to on, and every buy-in saved the toggle,
+        // so the old key holds "on" for nearly everyone without them ever choosing
+        // it. A fresh key starts all players off once; their own choice from then
+        // on is kept.
+        private const string KEY_REBUY_ON     = "autoRebuy.enabled.v2";
         private const string KEY_REBUY_PCT    = "autoRebuy.thresholdPercent";
         private const string KEY_WITHDRAW_ON  = "autoWithdraw.enabled";
         private const string KEY_WITHDRAW_MUL = "autoWithdraw.multiple";
         private const string KEY_INITIAL_BUY  = "autoRebuy.initialBuyIn";
         private const string KEY_WITHDRAW_SET = "autoWithdraw.configured";
 
-        /// Auto rebuy is on by default at <see cref="DefaultRebuyPercent"/> — a player
-        /// who never opens the section still gets topped back up rather than being
-        /// blinded out, which is how the reference client behaves.
+        /// Auto rebuy is off by default: buying chips again is the player's call.
+        /// Switching it on in the buy-in screen starts the threshold at
+        /// <see cref="DefaultRebuyPercent"/>.
         public const int DefaultRebuyPercent = 10;
 
-        public static bool AutoRebuyEnabled      { get; set; } = true;
+        public static bool AutoRebuyEnabled      { get; set; } = false;
         public static int  RebuyThresholdPercent { get; set; } = DefaultRebuyPercent;
 
         public static bool AutoWithdrawEnabled   { get; set; }
@@ -54,9 +60,9 @@ namespace ClubPoker.Game
             if (_loaded)
                 return;
 
-            // Defaults, not zeroes: nothing saved yet means a first-time player, and
-            // they get auto rebuy on at 10%.
-            AutoRebuyEnabled      = PlayerPrefs.GetInt(KEY_REBUY_ON, 1) == 1;
+            // Nothing saved yet = a first-time player: auto rebuy off, threshold
+            // ready at 10% for when they switch it on.
+            AutoRebuyEnabled      = PlayerPrefs.GetInt(KEY_REBUY_ON, 0) == 1;
             RebuyThresholdPercent = PlayerPrefs.GetInt(KEY_REBUY_PCT, DefaultRebuyPercent);
             AutoWithdrawEnabled   = PlayerPrefs.GetInt(KEY_WITHDRAW_ON, 0) == 1;
             WithdrawMultiple      = Mathf.Max(1, PlayerPrefs.GetInt(KEY_WITHDRAW_MUL, 1));
@@ -64,6 +70,25 @@ namespace ClubPoker.Game
             WithdrawConfigured    = PlayerPrefs.GetInt(KEY_WITHDRAW_SET, 0) == 1;
 
             _loaded = true;
+        }
+
+        /// <summary>
+        /// Auto rebuy is per table: what was set for one table doesn't carry over to
+        /// the next. Called when the seat is given up (leave, bust, disband) so the
+        /// next table — and its in-table panel — starts off at the default
+        /// threshold. A held seat (Back to Club) isn't a leave and keeps its setting,
+        /// which is what the server is still running for it.
+        /// </summary>
+        public static void ResetForNewTable()
+        {
+            EnsureLoaded();
+
+            if (!AutoRebuyEnabled && RebuyThresholdPercent == DefaultRebuyPercent)
+                return;
+
+            AutoRebuyEnabled = false;
+            RebuyThresholdPercent = DefaultRebuyPercent;
+            Save();
         }
 
         public static void Save()

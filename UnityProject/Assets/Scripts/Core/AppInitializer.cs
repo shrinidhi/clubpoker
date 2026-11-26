@@ -6,6 +6,31 @@ namespace ClubPoker.Core
 {
     public class AppInitializer : MonoBehaviour
     {
+        // Same dark as the "Made with Unity" splash background (Player Settings ▸
+        // Splash Image ▸ Background), so nothing changes colour on the way to Splash.
+        private static readonly Color LaunchBackground = new Color(0.1372549f, 0.1215686f, 0.1254902f, 1f);
+
+        private void Awake()
+        {
+            PaintLaunchBackground();
+        }
+
+        /// <summary>
+        /// Bootstrap has no UI; while it loads config its camera is all that's on
+        /// screen. It was set to clear with the skybox, so right after the Unity
+        /// logo the screen flashed blue-grey before Splash (CP flicker on launch).
+        /// A flat colour matching the logo screen hides the hand-over. Set here so
+        /// it holds whatever the scene's camera was saved with.
+        /// </summary>
+        private static void PaintLaunchBackground()
+        {
+            foreach (Camera cam in Camera.allCameras)
+            {
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = LaunchBackground;
+            }
+        }
+
         private async void Start()
         {
             Debug.Log("[AppInitializer] App started");

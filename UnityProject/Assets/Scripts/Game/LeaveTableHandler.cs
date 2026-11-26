@@ -224,6 +224,9 @@ namespace ClubPoker.Game
             // Seat given up — opening this club table again needs a buy-in.
             HeldClubSeat.Forget(tableId);
 
+            // Auto rebuy was for this seat only; the next table starts with it off.
+            AutoRebuySettings.ResetForNewTable();
+
             if (SocketManager.Instance.IsConnected)
             {
                 if (!string.IsNullOrEmpty(tableId))
@@ -307,6 +310,9 @@ namespace ClubPoker.Game
 
         private void TearDownAndRouteBack()
         {
+            // Seat gone (busted / disbanded): the next table starts with auto rebuy off.
+            AutoRebuySettings.ResetForNewTable();
+
             if (LeavePopupPanel != null)
                 LeavePopupPanel.SetActive(false);
 

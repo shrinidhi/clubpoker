@@ -1,4 +1,5 @@
 using System;
+using UnityEngine;
 using ClubPoker.Networking.Models;
 
 public enum ClubRole { Member, Agent, Manager, Creator }
@@ -132,8 +133,17 @@ public static class ClubContext
 
     public static event Action<int> OnPendingCountChanged;
 
+    /// <summary>When the player last asked to open a club (Time.realtimeSinceStartup),
+    /// so ClubScene can log how long the open took. -1 = not set.</summary>
+    public static float OpenRequestedAt { get; private set; } = -1f;
+
+    /// <summary>Seconds since the club was tapped, for timing logs ("-" if unknown).</summary>
+    public static string SinceOpenRequested =>
+        OpenRequestedAt < 0f ? "-" : $"{Time.realtimeSinceStartup - OpenRequestedAt:0.00}s";
+
     public static void SelectClub(ClubListData club)
     {
+        OpenRequestedAt = Time.realtimeSinceStartup;
         SelectedClub = club;
         if (club != null)
             Set(club.ClubId, club.Name, ParseRole(club.Role), 0, 0, 0,club.IsTableManager);

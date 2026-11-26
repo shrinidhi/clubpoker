@@ -338,7 +338,12 @@ public class JoinFriendTable : MonoBehaviour
             bool handInProgress = activeData != null && activeData.HandInProgress;
             int minBuyIn = tableData.MinBuyIn > 0 ? tableData.MinBuyIn : codeResponse.MinBuyIn;
 
-            if (handInProgress)
+            // A full table has no seat to buy into: watch and queue for the next
+            // free seat instead of failing the buy-in with "table full".
+            bool tableFull = tableData.MaxPlayers > 0 &&
+                             tableData.CurrentPlayers >= tableData.MaxPlayers;
+
+            if (handInProgress || tableFull)
             {
                 SpectateData spectate = await AuthManager.Instance.SpectateTableAsync(tableId);
                 if (!IsCurrent(version)) return;
@@ -354,7 +359,8 @@ public class JoinFriendTable : MonoBehaviour
                 TableJoinHandler.Instance.BeginWatchAndWait(tableId, minBuyIn);
                 await AuthManager.Instance.JoinWaitingListAsync(tableId);
 
-                Debug.Log($"[FriendTable] Watch & Wait | Table: {tableId} | State: {spectate?.CurrentState?.GameState}");
+                Debug.Log($"[FriendTable] Watch & Wait ({(tableFull ? "table full" : "hand in progress")}) | " +
+                          $"Table: {tableId} | State: {spectate?.CurrentState?.GameState}");
                 if (IsCurrent(version)) gameObject.SetActive(false);
                 return;
             }

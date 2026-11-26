@@ -603,6 +603,7 @@ public class ClubRequestBanner : MonoBehaviour
         }
 
         ClubContext.SelectClub(club);
+        ClubTablesPrefetch.Start(club.ClubId);   // runs while the scene loads
 
         Debug.Log(
             "[ClubRequestBanner] Loading Scene_Club..."

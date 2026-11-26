@@ -258,12 +258,14 @@ namespace ClubPoker.Game
             if (minBuyInText != null)
                 minBuyInText.text = _min.ToString("N0");
 
+            // Always off at the default threshold when buying in: auto rebuy is
+            // chosen per table, nothing carries over from the last one.
             if (autoRebuySection != null)
-                autoRebuySection.SetOn(AutoRebuySettings.AutoRebuyEnabled);
+                autoRebuySection.SetOn(false);
 
             if (autoRebuyThresholdSlider != null)
                 autoRebuyThresholdSlider.SetValueWithoutNotify(
-                    AutoRebuySettings.RebuyThresholdPercent);
+                    AutoRebuySettings.DefaultRebuyPercent);
 
             RefreshRebuyInfo();
             Relayout();
@@ -498,10 +500,43 @@ namespace ClubPoker.Game
 
             gameObject.SetActive(false);
 
-            // Nothing to stay for: no seat was taken and this popup was the only way
-            // to take one, so leave the table rather than showing an empty felt.
+            // Closed on arrival without buying in (no chips, table full, or just
+            // looking): stay at the table either way, and the "+" seats buy in later.
+            //  - Live table: watch it.
+            //  - Club row nobody has started (no table behind it yet): stay on the
+            //    empty table; "+" reopens this popup, which creates the table.
+            // Only if neither can be shown does it go back, as before.
             if (_mustBuyInOrLeave && !_boughtIn)
-                TableExitRouter.GoBackAndClear();
+            {
+                string liveTableId = !string.IsNullOrEmpty(TableContext.TableId)
+                    ? TableContext.TableId
+                    : ClubSeatFlow.Row?.TableId;
+
+                if (!string.IsNullOrEmpty(liveTableId) && TableJoinHandler.Instance != null)
+                {
+                    Debug.Log($"[ClubBuyIn] Closed without buying in — watching {liveTableId}");
+                    TableJoinHandler.Instance.WatchInPlace(liveTableId);
+                }
+                else if (TableJoinHandler.Instance != null && PokerTableUI.Instance != null &&
+                         ClubSeatFlow.Row != null)
+                {
+                    TableJoinHandler.Instance.EnterAwaitingFirstBuyIn();
+
+                    if (PokerTableUI.Instance.ShowEmptyTableForBuyIn(ClubSeatFlow.Row.MaxSeats))
+                    {
+                        Debug.Log("[ClubBuyIn] Closed without buying in — staying at the unstarted table");
+                    }
+                    else
+                    {
+                        Debug.LogWarning("[ClubBuyIn] Table size unknown — can't show seats, going back");
+                        TableExitRouter.GoBackAndClear();
+                    }
+                }
+                else
+                {
+                    TableExitRouter.GoBackAndClear();
+                }
+            }
 
             _mustBuyInOrLeave = false;
         }

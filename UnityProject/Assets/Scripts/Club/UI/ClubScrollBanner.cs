@@ -250,6 +250,7 @@ public class ClubScrollBanner : MonoBehaviour
             ClubSocketHandler.Instance.JoinClubPage(club.ClubId);
 
         ClubContext.SelectClub(club);
+        ClubTablesPrefetch.Start(club.ClubId);   // runs while the scene loads
         ClubContext.JoinTableOnEntry = tableId;
         GameSceneManager.Instance.LoadScene(SCENE_CLUB);
     }

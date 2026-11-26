@@ -314,6 +314,7 @@ public class ChipRequestBanner : MonoBehaviour
             ClubSocketHandler.Instance.JoinClubPage(club.ClubId);
 
         ClubContext.SelectClub(club);
+        ClubTablesPrefetch.Start(club.ClubId);   // runs while the scene loads
         ClubContext.OpenCashierOnEntry = true;
         GameSceneManager.Instance.LoadScene(SCENE_CLUB);
     }

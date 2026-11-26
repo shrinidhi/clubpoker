@@ -154,7 +154,9 @@ namespace ClubPoker.Game
             if (string.IsNullOrEmpty(_pendingTableId) && !_waitingForConfirmation)
                 return;
 
-            HandleJoinFailure(GameMessages.LoginRateLimited);
+            // "Could not connect, try again" — not the server's login-block wording,
+            // which reads as if the player had mistyped a password.
+            HandleJoinFailure(GameMessages.TableUnreachable);
         }
 
         private void OnDestroy()
@@ -307,6 +309,31 @@ namespace ClubPoker.Game
         }
 
         private bool IsRejoiningHeldSeat => _onHeldSeatGone != null;
+
+        /// <summary>
+        /// On a club table nobody has started yet (no engine table behind the row)
+        /// with the buy-in closed: no seat, nothing to join. Marked as not seated so
+        /// the empty seats show "+" and Exit doesn't ask to give up a seat.
+        /// </summary>
+        public void EnterAwaitingFirstBuyIn()
+        {
+            IsStoodUp = false;
+            IsSpectator = true;
+        }
+
+        /// <summary>
+        /// Start watching <paramref name="tableId"/> from the table screen we're
+        /// already on (the club buy-in popup closed without buying in). Renders
+        /// in place — a plain JoinTable would reload GameTable on the first state.
+        /// </summary>
+        public void WatchInPlace(string tableId)
+        {
+            if (string.IsNullOrEmpty(tableId))
+                return;
+
+            _convertingInPlace = true;
+            JoinTable(tableId, isSpectator: true);
+        }
 
         /// <summary>First state after a held-seat rejoin: are we in it?</summary>
         private void ResolveHeldSeatRejoin(GameStateUpdatePayload state)
@@ -896,7 +923,8 @@ namespace ClubPoker.Game
             // One request at a time — a second tap would buy in again and file a
             // second request while the first is still with the host.
             // A request left over from another table is dead to us here — drop it.
-            if (IsAwaitingBuyInApproval && _pendingBuyInTableId != tableId)
+            // So is one past the server's timeout whose resolved event never came.
+            if ((IsAwaitingBuyInApproval && _pendingBuyInTableId != tableId) || PendingBuyInExpired)
                 ClearPendingBuyIn();
 
             if (IsAwaitingBuyInApproval)
@@ -1029,6 +1057,7 @@ namespace ClubPoker.Game
                 string requestId = payload["requestId"]?.ToString();
                 string action    = payload["action"]?.ToString();
                 string clubId    = payload["clubId"]?.ToString();
+                string tableId   = payload["tableId"]?.ToString();
                 int    seat      = (int?)payload["seatNumber"] ?? -1;
 
                 // Only ours.
@@ -1039,11 +1068,11 @@ namespace ClubPoker.Game
                 Debug.Log($"[BuyInAuth] resolved ← action={action} request={requestId} seat={seat}");
 
                 if (string.Equals(action, "approved", StringComparison.OrdinalIgnoreCase))
-                    OnBuyInApproved(requestId, seat);
+                    OnBuyInApproved(requestId, seat, tableId);
                 else if (string.Equals(action, "rejected", StringComparison.OrdinalIgnoreCase))
-                    OnBuyInRejected(requestId, clubId);
+                    OnBuyInRejected(requestId, clubId, tableId);
                 else if (string.Equals(action, "cancelled", StringComparison.OrdinalIgnoreCase))
-                    OnBuyInCancelled(requestId, payload["reason"]?.ToString(), clubId);
+                    OnBuyInCancelled(requestId, payload["reason"]?.ToString(), clubId, tableId);
             }
             catch (Exception e)
             {
@@ -1051,14 +1080,39 @@ namespace ClubPoker.Game
             }
         }
 
+        /// The server drops an unanswered request after 5 minutes. A little past
+        /// that, stop waiting locally too: if the resolved event was missed
+        /// (reconnect, app in background) the "+" seats would otherwise stay
+        /// locked for good.
+        private const float PENDING_BUYIN_MAX_SECONDS = 5.5f * 60f;
+        private float _pendingBuyInSince;
+
         /// True while our buy-in request sits with the host.
-        public bool IsAwaitingBuyInApproval => !string.IsNullOrEmpty(_pendingBuyInRequestId);
+        public bool IsAwaitingBuyInApproval =>
+            !string.IsNullOrEmpty(_pendingBuyInRequestId) && !PendingBuyInExpired;
+
+        private bool PendingBuyInExpired =>
+            !string.IsNullOrEmpty(_pendingBuyInRequestId) &&
+            Time.realtimeSinceStartup - _pendingBuyInSince > PENDING_BUYIN_MAX_SECONDS;
+
+        /// <summary>
+        /// Whether a resolved event is about our pending request. There is only
+        /// ever one, and the event is already filtered to our playerId, so a match
+        /// on the table is enough when the request id doesn't line up — otherwise a
+        /// reject in a different id form showed its toast but left "+" locked.
+        /// </summary>
+        private bool IsOurPendingRequest(string requestId, string tableId) =>
+            IsAwaitingBuyInApproval &&
+            (string.IsNullOrEmpty(requestId) ||
+             requestId == _pendingBuyInRequestId ||
+             (!string.IsNullOrEmpty(tableId) && tableId == _pendingBuyInTableId));
 
         private void BeginAwaitingBuyInApproval(string tableId, string requestId, int amount)
         {
             _pendingBuyInTableId = tableId;
             _pendingBuyInRequestId = requestId;
             _pendingBuyInAmount = amount;
+            _pendingBuyInSince = Time.realtimeSinceStartup;
 
             Debug.Log($"[BuyInAuth] Pending host approval | table={tableId} " +
                       $"request={requestId} amount={amount}");
@@ -1073,9 +1127,9 @@ namespace ClubPoker.Game
         /// player the same way an unrestricted buy-in does: drop the spectator
         /// socket and re-join seated.
         /// </summary>
-        public void OnBuyInApproved(string requestId, int seat = -1)
+        public void OnBuyInApproved(string requestId, int seat = -1, string eventTableId = null)
         {
-            if (!IsAwaitingBuyInApproval || requestId != _pendingBuyInRequestId)
+            if (!IsOurPendingRequest(requestId, eventTableId))
                 return;
 
             string tableId = _pendingBuyInTableId;
@@ -1109,11 +1163,13 @@ namespace ClubPoker.Game
         /// The chips (amountReturned) are already refunded server-side; we stay
         /// watching as a spectator, which is where a pending request leaves us.
         /// </summary>
-        public void OnBuyInRejected(string requestId, string clubId = null)
+        public void OnBuyInRejected(string requestId, string clubId = null, string tableId = null)
         {
-            if (IsAwaitingBuyInApproval &&
-                (string.IsNullOrEmpty(requestId) || requestId == _pendingBuyInRequestId))
+            if (IsOurPendingRequest(requestId, tableId))
                 ClearPendingBuyIn();
+
+            Debug.Log($"[BuyInAuth] rejected | request={requestId} table={tableId} " +
+                      $"stillPending={IsAwaitingBuyInApproval}");
 
             Core.ToastEvents.Show(GameMessages.BuyInAuthRejected);
 
@@ -1130,10 +1186,10 @@ namespace ClubPoker.Game
         /// There's no Cancel button (matches the reference game) — the server
         /// times requests out on its own.
         /// </summary>
-        public void OnBuyInCancelled(string requestId, string reason, string clubId = null)
+        public void OnBuyInCancelled(string requestId, string reason, string clubId = null,
+                                     string tableId = null)
         {
-            if (IsAwaitingBuyInApproval &&
-                (string.IsNullOrEmpty(requestId) || requestId == _pendingBuyInRequestId))
+            if (IsOurPendingRequest(requestId, tableId))
                 ClearPendingBuyIn();
 
             bool muted = reason == "left_before_approval" &&
@@ -1152,7 +1208,9 @@ namespace ClubPoker.Game
         /// think a request is out.</summary>
         public void ClearPendingBuyIn()
         {
-            bool had = IsAwaitingBuyInApproval;
+            // Raw field, not IsAwaitingBuyInApproval: an expired request still has
+            // its banner up and must take it down.
+            bool had = !string.IsNullOrEmpty(_pendingBuyInRequestId);
 
             _pendingBuyInRequestId = null;
             _pendingBuyInTableId = null;
@@ -3696,7 +3754,59 @@ namespace ClubPoker.Game
             {
                 Debug.Log("[Spectator] Table empty — leaving.");
                 LeaveEmptyTableAsSpectator().Forget();
+                return;
             }
+
+            // Out of chips mid-session: put the buy-in in front of the player
+            // instead of leaving them to find a "+" seat.
+            if (reason == "busted")
+                OfferBuyInAfterBustAsync(TableContext.TableId).Forget();
+        }
+
+        // Let the bust toast and the hand result be seen first.
+        private const int BUST_BUYIN_DELAY_MS = 1500;
+        // The seat can only be taken between hands. Waiting longer than this for the
+        // current one to end, the moment has passed — "+" is still there.
+        private const float BUST_BUYIN_MAX_WAIT_SECONDS = 120f;
+
+        /// <summary>
+        /// After busting: open the buy-in popup once, between hands. Always asks
+        /// for the amount (alwaysAsk) — the stack before the final hand isn't
+        /// something to re-buy without asking. Skipped if by then the player has
+        /// left, sat down, or a request/claim is already under way.
+        /// </summary>
+        private async UniTaskVoid OfferBuyInAfterBustAsync(string tableId)
+        {
+            if (string.IsNullOrEmpty(tableId))
+                return;
+
+            var ct = this.GetCancellationTokenOnDestroy();
+
+            if (await UniTask.Delay(BUST_BUYIN_DELAY_MS, cancellationToken: ct)
+                             .SuppressCancellationThrow())
+                return;
+
+            float deadline = Time.realtimeSinceStartup + BUST_BUYIN_MAX_WAIT_SECONDS;
+            while (TakeSeatFlow.IsHandRunning() && Time.realtimeSinceStartup < deadline)
+            {
+                if (await UniTask.Delay(500, cancellationToken: ct).SuppressCancellationThrow())
+                    return;
+            }
+
+            bool stillWatchingHere = this != null &&
+                                     IsSpectator &&
+                                     TableContext.TableId == tableId &&
+                                     !IsAwaitingBuyInApproval &&
+                                     !TakeSeatFlow.IsInFlight &&
+                                     !TakeSeatFlow.IsHandRunning();
+            if (!stillWatchingHere)
+            {
+                Debug.Log("[Busted] Buy-in offer skipped — no longer applicable.");
+                return;
+            }
+
+            Debug.Log("[Busted] Offering buy-in.");
+            await TakeSeatFlow.ClaimSeatAsync(tableId, alwaysAsk: true);
         }
 
         /// Localized text per documented reason; null for one we don't know, so

@@ -116,6 +116,9 @@ namespace ClubPoker.Game
         // so Start runs even though the drawer/dimmer start disabled in the inspector.
         private void Start()
         {
+            PokerTableUI.ClubBuyInRequested -= ReopenClubBuyIn;
+            PokerTableUI.ClubBuyInRequested += ReopenClubBuyIn;
+
             if (hamburgerButton != null) hamburgerButton.onClick.AddListener(Open);
             if (dimmerButton != null)    dimmerButton.onClick.AddListener(Close);
 
@@ -495,6 +498,17 @@ namespace ClubPoker.Game
 
             if (TableJoinHandler.Instance != null)
                 TableJoinHandler.Instance.OnLeaveNextBBChanged -= RefreshLeaveNextBBToggle;
+
+            PokerTableUI.ClubBuyInRequested -= ReopenClubBuyIn;
+        }
+
+        /// <summary>"+" on a club table nobody has started: only the club buy-in can
+        /// create the table, so open it again. The player isn't seated, so closing it
+        /// this time just closes (mustBuyInOrLeave follows IsSpectator).</summary>
+        private void ReopenClubBuyIn()
+        {
+            TableContext.BeginClubBuyIn();
+            OpenClubBuyIn();
         }
 
         private static bool IsMeSittingOut()
