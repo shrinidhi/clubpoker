@@ -1,3 +1,4 @@
+
 using ClubPoker.Networking.Models;
 using System;
 using UnityEngine;
@@ -14,6 +15,8 @@ public class Mytableprefab : MonoBehaviour
     public Button JoinButton;
     public Button DeleteButt;
 
+    public MyLobbyTableItem Data { get; private set; }
+
     private string tableId;
     private string shareCode;
 
@@ -25,7 +28,10 @@ public class Mytableprefab : MonoBehaviour
         Action<string> joinCallback,
         Action<string> deleteCallback)
     {
-        if (data == null) return;
+        if (data == null)
+            return;
+
+        Data = data;
 
         tableId = data.Id;
         shareCode = data.ShareCode;
@@ -76,6 +82,7 @@ public class Mytableprefab : MonoBehaviour
             return;
 
         GUIUtility.systemCopyBuffer = shareCode;
+
         Debug.Log("Join code copied: " + shareCode);
     }
 
@@ -85,15 +92,21 @@ public class Mytableprefab : MonoBehaviour
         {
             case "texas_holdem":
             case "nlh": return "NLH";
+
             case "omaha":
             case "plo":
             case "plo4": return "PLO4";
+
             case "omaha_five":
             case "plo5": return "PLO5";
+
             case "omaha_six":
             case "plo6": return "PLO6";
+
             case "aof": return "AOF";
-            default: return string.IsNullOrWhiteSpace(value) ? "-" : value;
+
+            default:
+                return string.IsNullOrWhiteSpace(value) ? "-" : value;
         }
     }
 }

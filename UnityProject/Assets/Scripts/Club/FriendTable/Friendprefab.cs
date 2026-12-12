@@ -1,3 +1,4 @@
+
 using System;
 using UnityEngine;
 using UnityEngine.UI;
@@ -8,6 +9,7 @@ public class Friendprefab : MonoBehaviour
     public Text FriendName;
     public Button RemoveButton;
     public Text NickName;
+
     public FriendListItemData Data { get; private set; }
 
     private Action<Friendprefab> onRemove;
@@ -19,17 +21,23 @@ public class Friendprefab : MonoBehaviour
             RemoveButton.onClick.AddListener(RemoveButtonOnTap);
     }
 
-    public void SetData(FriendListItemData data, Action<Friendprefab> callback)
+    public void SetData(
+        FriendListItemData data,
+        Action<Friendprefab> callback)
     {
         Data = data;
         onRemove = callback;
-        busy = false;
 
         if (FriendName != null)
         {
             FriendName.supportRichText = false;
-            FriendName.text = data.Username;
-            NickName.text = "@"+data.Nickname;
+            FriendName.text = data != null ? data.Username : "";
+        }
+
+        if (NickName != null)
+        {
+            NickName.supportRichText = false;
+            NickName.text = data != null ? "@" + data.Nickname : "";
         }
 
         UpdateControls();
@@ -44,8 +52,13 @@ public class Friendprefab : MonoBehaviour
     private void UpdateControls()
     {
         if (RemoveButton != null)
-            RemoveButton.interactable = !busy && Data != null &&
-                !string.IsNullOrWhiteSpace(Data.FriendshipId) && onRemove != null;
+        {
+            RemoveButton.interactable =
+                !busy &&
+                Data != null &&
+                !string.IsNullOrWhiteSpace(Data.FriendshipId) &&
+                onRemove != null;
+        }
     }
 
     private void RemoveButtonOnTap()

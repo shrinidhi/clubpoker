@@ -1,8 +1,9 @@
+
+using ClubPoker.Networking.Models;
 using System;
 using System.Globalization;
 using UnityEngine;
 using UnityEngine.UI;
-using ClubPoker.Networking.Models;
 
 public class FriendTablePrefab : MonoBehaviour
 {
@@ -20,27 +21,52 @@ public class FriendTablePrefab : MonoBehaviour
             JoinTable.onClick.AddListener(JoinTableOnTap);
     }
 
-    public void SetData(FriendTableData data, Action<FriendTableData> callback)
+    public void SetData(
+        FriendTableData data,
+        Action<FriendTableData> callback)
     {
         Data = data;
         onJoin = callback;
 
         SetText(TableName, data?.Name);
-        SetText(DetailText, "@" + data?.HostUsername + " . " + FormatVariant(data?.Variant) + " . " + FormatAmount(data.SmallBlind) + "/" + FormatAmount(data.BigBlind) + " . " + data.CurrentPlayers + "/" + data.MaxPlayers + " seated");
-        
+
+        SetText(
+            DetailText,
+            "@" + data?.HostUsername +
+            " . " + FormatVariant(data?.Variant) +
+            " . " + FormatAmount(data != null ? data.SmallBlind : 0) +
+            "/" + FormatAmount(data != null ? data.BigBlind : 0) +
+            " . " + (data != null ? data.CurrentPlayers : 0) +
+            "/" + (data != null ? data.MaxPlayers : 0) +
+            " seated"
+        );
+
         string status = (data?.Status ?? "").Trim().ToLowerInvariant();
-        bool closed = status == "closed" || status == "cancelled" ||
-                      status == "completed" || status == "ended";
+
+        bool closed =
+            status == "closed" ||
+            status == "cancelled" ||
+            status == "completed" ||
+            status == "ended";
 
         if (JoinTable != null)
-            JoinTable.interactable = data != null && !closed &&
-                !string.IsNullOrWhiteSpace(data.Id) && onJoin != null;
+        {
+            JoinTable.interactable =
+                data != null &&
+                !closed &&
+                !string.IsNullOrWhiteSpace(data.Id) &&
+                onJoin != null;
+        }
     }
 
     private void JoinTableOnTap()
     {
-        if (Data != null && JoinTable != null && JoinTable.interactable)
+        if (Data != null &&
+            JoinTable != null &&
+            JoinTable.interactable)
+        {
             onJoin?.Invoke(Data);
+        }
     }
 
     private static string FormatVariant(string value)
@@ -49,15 +75,21 @@ public class FriendTablePrefab : MonoBehaviour
         {
             case "texas_holdem":
             case "nlh": return "NLH";
+
             case "omaha":
             case "plo":
             case "plo4": return "PLO4";
+
             case "omaha_five":
             case "plo5": return "PLO5";
+
             case "omaha_six":
             case "plo6": return "PLO6";
+
             case "aof": return "AOF";
-            default: return string.IsNullOrWhiteSpace(value) ? "-" : value;
+
+            default:
+                return string.IsNullOrWhiteSpace(value) ? "-" : value;
         }
     }
 
@@ -68,7 +100,9 @@ public class FriendTablePrefab : MonoBehaviour
 
     private static void SetText(Text target, string value)
     {
-        if (target == null) return;
+        if (target == null)
+            return;
+
         target.supportRichText = false;
         target.text = string.IsNullOrWhiteSpace(value) ? "-" : value;
     }
