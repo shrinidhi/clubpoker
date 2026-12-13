@@ -10,7 +10,7 @@
   <!-- appCategory=game: Android 16 (targetSdk 36) ignores the portrait lock on
        tablets/large screens for normal apps; games are exempt, so we stay portrait. -->
   <application android:appCategory="game">
-    <activity android:name="com.unity3d.player.UnityPlayerActivity" android:theme="@style/UnityThemeSelector" android:showWhenLocked="false" android:turnScreenOn="false" tools:node="merge">
+    <activity android:name="com.unity3d.player.UnityPlayerActivity" android:theme="@style/UnityThemeSelector" android:showWhenLocked="false" android:turnScreenOn="false" android:windowSoftInputMode="stateAlwaysHidden|adjustPan" tools:node="merge">
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
