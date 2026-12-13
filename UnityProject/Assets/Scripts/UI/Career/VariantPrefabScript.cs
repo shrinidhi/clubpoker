@@ -13,7 +13,6 @@ public class VariantPrefabScript : MonoBehaviour
 
     private string variantValue;
     private Action<string, string> selectCallback;
-    public GameObject TickMark;
     public string VariantValue => variantValue;
 
     public void SetData(
@@ -38,17 +37,17 @@ public class VariantPrefabScript : MonoBehaviour
 
     public void SetSelected(bool selected)
     {
-        //VariantButton.image.sprite = UnSelectButtonSprite;
-       // if (VariantButton == null)
-        //    return;
+      VariantButton.image.sprite = UnSelectButtonSprite;
+        if (VariantButton == null)
+           return;
 
-        /*if (VariantButton.image != null)
+        if (VariantButton.image != null)
         {
             VariantButton.image.sprite = selected
                 ? SelectButtonSprite
                 : UnSelectButtonSprite;
-        }*/
-        TickMark.SetActive(selected);
+        }
+        
     }
 
     public void SetInteractable(bool interactable)
