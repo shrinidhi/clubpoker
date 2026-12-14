@@ -256,6 +256,11 @@ namespace ClubPoker.Game
             // seated player on an unlinked table.
             // Fire-and-forget: exit must not block on a slow network. Context is
             // read synchronously inside, before TableExitRouter clears it.
+            // A buy-in request still with the host goes first, so the cancel is
+            // sent even if /leave fails. No-op when nothing is pending.
+            if (TableJoinHandler.Instance != null)
+                TableJoinHandler.Instance.CancelPendingBuyIn();
+
             LeaveThenUnlinkAsync(tableId, leave: true).Forget();
 
             // Always clean up and navigate regardless of socket state

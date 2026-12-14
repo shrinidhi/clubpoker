@@ -31,6 +31,11 @@ namespace ClubPoker.Game
         /// <summary>Navigate back without touching the seat.</summary>
         public static void GoBack()
         {
+            // The seat is kept, but a buy-in request still with the host isn't —
+            // the player walked away from it.
+            if (TableJoinHandler.Instance != null)
+                TableJoinHandler.Instance.CancelPendingBuyIn();
+
             GameSceneManager.Instance.LoadScene(BackDestination);
         }
 
@@ -39,12 +44,13 @@ namespace ClubPoker.Game
         public static void GoBackAndClear()
         {
             string destination = BackDestination;
-            TableContext.Clear();
 
-            // Left the table — a buy-in request still with the host is no longer
-            // ours to wait on here.
+            // Left the table — withdraw a buy-in request still with the host.
+            // Before clearing the context: the cancel needs its club and row ids.
             if (TableJoinHandler.Instance != null)
-                TableJoinHandler.Instance.ClearPendingBuyIn();
+                TableJoinHandler.Instance.CancelPendingBuyIn();
+
+            TableContext.Clear();
             GameSceneManager.Instance.LoadScene(destination);
         }
     }

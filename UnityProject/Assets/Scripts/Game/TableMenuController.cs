@@ -7,6 +7,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using ClubPoker.Core;
+using Cysharp.Threading.Tasks;
 
 namespace ClubPoker.Game
 {
@@ -155,16 +156,48 @@ namespace ClubPoker.Game
             if (GameStateManager.Instance != null)
                 GameStateManager.Instance.OnStateUpdated += RefreshSitOutToggle;
 
-            OpenClubBuyInIfOwed();
+            EnterClubTableWatching().Forget();
             // Don't measure the drawer here — it may be inactive (rect not laid out).
             // Positions are captured lazily on the first Open, once it's active.
         }
 
         /// <summary>
-        /// A club table is entered with the buy-in still owed — the popup that takes
-        /// the seat lives in this scene, so it is opened here on arrival. Confirming
-        /// it seats the player and the hand starts as normal; dismissing it leaves
-        /// them watching, and the drawer's Top Up row is the way back in.
+        /// Arriving at a club table with no seat: watch it, no buy-in popup — the
+        /// "+" seats open the buy-in (matches the reference game). A seat we still
+        /// hold (Back keeps it) is rejoined first; if the server has let it go, we
+        /// watch instead.
+        ///
+        /// One frame late so the table screen's own Start has run — before this,
+        /// the popup's close (much later) was the only caller of the watch path.
+        /// </summary>
+        private async UniTaskVoid EnterClubTableWatching()
+        {
+            if (!TableContext.PendingClubBuyIn)
+                return;
+
+            await UniTask.Yield();
+
+            if (this == null || !TableContext.PendingClubBuyIn)
+                return;
+
+            if (PokerTableUI.Instance != null)
+                PokerTableUI.Instance.HideGameStatus();
+
+            string tableId = TableContext.TableId;
+            if (HeldClubSeat.Has(tableId) && TableJoinHandler.Instance != null)
+            {
+                TableJoinHandler.Instance.RejoinHeldSeat(tableId,
+                    onRejoined: ClubSeatFlow.End,
+                    onSeatGone: ClubSeatFlow.WatchWithoutSeat);
+                return;
+            }
+
+            ClubSeatFlow.WatchWithoutSeat();
+        }
+
+        /// <summary>
+        /// Open the club buy-in popup — from the drawer's Top Up row while watching.
+        /// Confirming it seats the player; dismissing it leaves them watching.
         ///
         /// Confirm is also where the engine table gets created, for a club table row
         /// nobody has sat at yet — see ClubSeatFlow.

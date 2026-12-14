@@ -500,43 +500,10 @@ namespace ClubPoker.Game
 
             gameObject.SetActive(false);
 
-            // Closed on arrival without buying in (no chips, table full, or just
-            // looking): stay at the table either way, and the "+" seats buy in later.
-            //  - Live table: watch it.
-            //  - Club row nobody has started (no table behind it yet): stay on the
-            //    empty table; "+" reopens this popup, which creates the table.
-            // Only if neither can be shown does it go back, as before.
+            // Closed without buying in (no chips, table full, or just looking):
+            // stay at the table watching; the "+" seats buy in later.
             if (_mustBuyInOrLeave && !_boughtIn)
-            {
-                string liveTableId = !string.IsNullOrEmpty(TableContext.TableId)
-                    ? TableContext.TableId
-                    : ClubSeatFlow.Row?.TableId;
-
-                if (!string.IsNullOrEmpty(liveTableId) && TableJoinHandler.Instance != null)
-                {
-                    Debug.Log($"[ClubBuyIn] Closed without buying in — watching {liveTableId}");
-                    TableJoinHandler.Instance.WatchInPlace(liveTableId);
-                }
-                else if (TableJoinHandler.Instance != null && PokerTableUI.Instance != null &&
-                         ClubSeatFlow.Row != null)
-                {
-                    TableJoinHandler.Instance.EnterAwaitingFirstBuyIn();
-
-                    if (PokerTableUI.Instance.ShowEmptyTableForBuyIn(ClubSeatFlow.Row.MaxSeats))
-                    {
-                        Debug.Log("[ClubBuyIn] Closed without buying in — staying at the unstarted table");
-                    }
-                    else
-                    {
-                        Debug.LogWarning("[ClubBuyIn] Table size unknown — can't show seats, going back");
-                        TableExitRouter.GoBackAndClear();
-                    }
-                }
-                else
-                {
-                    TableExitRouter.GoBackAndClear();
-                }
-            }
+                ClubSeatFlow.WatchWithoutSeat();
 
             _mustBuyInOrLeave = false;
         }

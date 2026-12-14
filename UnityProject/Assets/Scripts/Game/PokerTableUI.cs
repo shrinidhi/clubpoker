@@ -1170,6 +1170,28 @@ namespace ClubPoker.Game
             }
         }
 
+        /// <summary>
+        /// Every seat at the table is taken — no "+" anywhere. False while the
+        /// seats haven't been drawn yet (size unknown), so nothing that depends on
+        /// "full" shows before the table does.
+        /// </summary>
+        public bool IsTableFull
+        {
+            get
+            {
+                if (emptySeatViews.Count == 0)
+                    return false;
+
+                foreach (var pair in emptySeatViews)
+                {
+                    if (!seatViews.ContainsKey(pair.Key))
+                        return false;
+                }
+
+                return true;
+            }
+        }
+
         private void ClearEmptySeats()
         {
             foreach (var pair in emptySeatViews)

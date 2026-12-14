@@ -57,7 +57,7 @@ namespace ClubPoker.Game
         {
             WaitingButton.onClick.AddListener(WaitingButtonOnTap);
             KickedButton.onClick.AddListener(KickedButtonOnTap);
-            WaitingPlayerButton.onClick.AddListener(OnJoinWaitingListClicked);
+            WaitingPlayerButton.onClick.AddListener(OnWaitingListButtonClicked);
             KickedPanelCloseButton.onClick.AddListener(KickedPanelCloseButtonOnTap);
             WaitingPanelCloseButton.onClick.AddListener(WaitingPanelCloseButtonOnTap);
             CloseeButton.onClick.AddListener(CloseeButtonOnTap);
@@ -74,6 +74,8 @@ namespace ClubPoker.Game
             CreatePlayers();
 
             TableJoinHandler.OnTableJoined += OnTableJoined;
+            TableJoinHandler.WaitingListChanged -= OnWaitingListChanged;
+            TableJoinHandler.WaitingListChanged += OnWaitingListChanged;
 
             // Creator-only controls (kick, observer panel). Lobby tables carry no
             // creator, so this is false there and the panel stays collapsed.
@@ -119,6 +121,15 @@ namespace ClubPoker.Game
         private void OnDisable()
         {
             TableJoinHandler.OnTableJoined -= OnTableJoined;
+            TableJoinHandler.WaitingListChanged -= OnWaitingListChanged;
+        }
+
+        // Joined / left from the table's bar (or the server's update): keep the
+        // open list and its button in step.
+        private void OnWaitingListChanged()
+        {
+            if (WaitingPanel != null && WaitingPanel.activeInHierarchy)
+                LoadWaitingPlayers().Forget();
         }
 
         private void Update()
@@ -132,20 +143,69 @@ namespace ClubPoker.Game
                 GameManager.span.Seconds);
         }
 
-        private async void OnJoinWaitingListClicked()
+        // True when the last list we loaded has us in it — the one button then
+        // reads "Leave Waiting List" instead of "Join Waiting List".
+        private bool _meOnList;
+        private bool _waitingListBusy;
+
+        private async void OnWaitingListButtonClicked()
         {
-            JoinWaitingListResponse response =
-                await Auth.AuthManager.Instance
-                .JoinWaitingList(tableId);
+            if (_waitingListBusy)
+                return;
 
-            if (response != null && response.Joined)
+            _waitingListBusy = true;
+            WaitingPlayerButton.interactable = false;
+
+            bool changed;
+
+            if (_meOnList)
             {
-                Debug.Log(
-                    "Joined Waiting List. Position : "
-                    + response.Position);
+                LeaveWaitingListResponse left =
+                    await Auth.AuthManager.Instance.LeaveWaitingListAsync(tableId);
+                changed = left != null && left.Left;
 
-                await LoadWaitingPlayers();
+                if (!changed)
+                    ToastEvents.Show(Loc.Get("waitlist.leave_failed"));
             }
+            else
+            {
+                JoinWaitingListResponse joined =
+                    await Auth.AuthManager.Instance.JoinWaitingList(tableId);
+                changed = joined != null && joined.Joined;
+
+                if (!changed)
+                    ToastEvents.Show(Loc.Get("waitlist.join_failed"));
+            }
+
+            if (this == null)
+                return;
+
+            _waitingListBusy = false;
+            WaitingPlayerButton.interactable = true;
+
+            if (changed)
+            {
+                // Reloads this list too (OnWaitingListChanged), and the table's bar.
+                TableJoinHandler.NotifyWaitingListChanged();
+                if (!WaitingPanel.activeInHierarchy)
+                    await LoadWaitingPlayers();
+            }
+        }
+
+        private void SetWaitingListButtonLabel()
+        {
+            string label = Loc.Get(_meOnList ? "waitlist.leave" : "waitlist.join");
+
+            var tmp = WaitingPlayerButton.GetComponentInChildren<TMP_Text>(true);
+            if (tmp != null)
+            {
+                tmp.text = label;
+                return;
+            }
+
+            var legacy = WaitingPlayerButton.GetComponentInChildren<Text>(true);
+            if (legacy != null)
+                legacy.text = label;
         }
         async void WaitingButtonOnTap()
         {
@@ -154,36 +214,43 @@ namespace ClubPoker.Game
             await LoadWaitingPlayers();
         }
 
+        // Two reloads can overlap (our own join/leave and the server's update);
+        // only the latest one draws, or every row shows twice.
+        private int _waitingLoadVersion;
+
         private async UniTask LoadWaitingPlayers()
         {
+            int version = ++_waitingLoadVersion;
+
+            WaitingListResponse response =
+                await Auth.AuthManager.Instance.GetWaitingListAsync(tableId);
+
+            if (this == null || version != _waitingLoadVersion || response == null)
+                return;
+
             foreach (Transform child in WaitingContent)
             {
                 Destroy(child.gameObject);
             }
 
-            WaitingListResponse response =
-                await Auth.AuthManager.Instance.GetWaitingListAsync(tableId);
-
-            if (response == null)
-                return;
-
             WaitingPlayerCount.text =
                 Loc.Get("waiting_count", ("count", response.Count));
 
-            if (response.Count > 0)
-            {
-                waitingMsg.SetActive(false);
-                WaitingPlayerButton.gameObject.SetActive(false);
-            }
-
-            if (response.Count == 0)
-            {
-                waitingMsg.SetActive(true);
-                WaitingPlayerButton.gameObject.SetActive(true);
-            }
+            waitingMsg.SetActive(response.Count == 0);
 
             string myPlayerId =
                 Auth.AuthManager.Instance.Session.Id;
+
+            // One Join / Leave button, whoever else is queued. Only for someone
+            // watching — a seated player has nothing to wait for.
+            _meOnList = response.WaitingList != null &&
+                        response.WaitingList.Exists(p => p.PlayerId == myPlayerId);
+
+            bool watching = TableJoinHandler.Instance != null &&
+                            TableJoinHandler.Instance.IsSpectator;
+
+            WaitingPlayerButton.gameObject.SetActive(watching || _meOnList);
+            SetWaitingListButtonLabel();
 
             foreach (WaitingPlayerData player in response.WaitingList)
             {
@@ -259,7 +326,8 @@ namespace ClubPoker.Game
             {
                 Debug.Log("Waiting list removed");
 
-                await LoadWaitingPlayers();
+                // Reloads this list (OnWaitingListChanged) and the table's bar.
+                TableJoinHandler.NotifyWaitingListChanged();
             }
         }
 

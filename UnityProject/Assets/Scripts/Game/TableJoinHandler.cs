@@ -825,9 +825,17 @@ namespace ClubPoker.Game
             {
                 var payload = JsonConvert.DeserializeObject<SeatAvailablePayload>(json);
 
-                // Only act if we're waiting on this table.
-                if (payload == null || payload.TableId != _watchWaitTableId)
+                if (payload == null)
                     return;
+
+                // Club table: the seat is offered, not taken — the waiting-list bar
+                // shows the confirm popup and the player decides.
+                if (payload.TableId != _watchWaitTableId)
+                {
+                    if (TableContext.IsClub && IsSpectator)
+                        ClubSeatOffered?.Invoke(payload.TableId);
+                    return;
+                }
 
                 if (!string.IsNullOrEmpty(payload.Message))
                     ToastEvents.Show(payload.Message);
@@ -840,10 +848,61 @@ namespace ClubPoker.Game
             }
         }
 
-        // TODO  drive the spectator waiting-list badge / queue position.
+        /// <summary>Club table, watching: the server offered us a seat from the
+        /// waiting list (table:seat_available). Carries the table id.</summary>
+        public static event Action<string> ClubSeatOffered;
+
+        /// <summary>The waiting list changed. The payload shape isn't confirmed
+        /// yet, so listeners re-read the list over REST instead of parsing it.</summary>
+        public static event Action WaitingListChanged;
+
+        /// <summary>We joined or left the list ourselves (bar or Real Time Result
+        /// panel) — tell the other one to re-read it.</summary>
+        public static void NotifyWaitingListChanged() => WaitingListChanged?.Invoke();
+
+        /// <summary>table:waiting_list_updated, parsed: the full queue for that table,
+        /// in order. Positions and count are filled in here — the event carries
+        /// neither, only {tableId, waitingList:[{playerId, username}]}.</summary>
+        public static event Action<string, WaitingListResponse> WaitingListReceived;
+
         private void OnWaitingListUpdatedReceived(string json)
         {
             Debug.Log("[TableJoinHandler] table:waiting_list_updated ← " + json);
+
+            try
+            {
+                var payload = JsonConvert.DeserializeObject<WaitingListUpdatedPayload>(json);
+
+                if (payload != null && !string.IsNullOrEmpty(payload.TableId))
+                {
+                    var list = new WaitingListResponse
+                    {
+                        WaitingList = payload.WaitingList ?? new List<WaitingPlayerData>()
+                    };
+
+                    // The array is the queue order; position is 1-based.
+                    for (int i = 0; i < list.WaitingList.Count; i++)
+                    {
+                        if (list.WaitingList[i] != null && list.WaitingList[i].Position <= 0)
+                            list.WaitingList[i].Position = i + 1;
+                    }
+
+                    list.Count = list.WaitingList.Count;
+                    WaitingListReceived?.Invoke(payload.TableId, list);
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[TableJoinHandler] waiting_list_updated parse failed: " + e.Message);
+            }
+
+            WaitingListChanged?.Invoke();
+        }
+
+        private class WaitingListUpdatedPayload
+        {
+            [JsonProperty("tableId")] public string TableId { get; set; }
+            [JsonProperty("waitingList")] public List<WaitingPlayerData> WaitingList { get; set; }
         }
 
         // A seat opened → run Path A (buy-in + join) to convert spectator → player.
@@ -955,7 +1014,8 @@ namespace ClubPoker.Game
                 if (joined != null && joined.pendingApproval)
                 {
                     BeginAwaitingBuyInApproval(tableId, joined.requestId,
-                        joined.amount > 0 ? joined.amount : buyIn);
+                        joined.amount > 0 ? joined.amount : buyIn,
+                        joined.clubId, joined.clubTableId);
                     return;
                 }
 
@@ -1027,6 +1087,11 @@ namespace ClubPoker.Game
         private string _pendingBuyInRequestId;
         private string _pendingBuyInTableId;
         private int _pendingBuyInAmount;
+
+        /// Ids the cancel call needs, from the same join response as the request
+        /// id. TableContext is the fallback if the server left them out.
+        private string _pendingBuyInClubId;
+        private string _pendingBuyInClubTableId;
 
         /// Last time this device already told the player about a refund (leaving
         /// the table). The matching club:buyin_resolved "cancelled"
@@ -1107,11 +1172,14 @@ namespace ClubPoker.Game
              requestId == _pendingBuyInRequestId ||
              (!string.IsNullOrEmpty(tableId) && tableId == _pendingBuyInTableId));
 
-        private void BeginAwaitingBuyInApproval(string tableId, string requestId, int amount)
+        private void BeginAwaitingBuyInApproval(string tableId, string requestId, int amount,
+                                                string clubId, string clubTableId)
         {
             _pendingBuyInTableId = tableId;
             _pendingBuyInRequestId = requestId;
             _pendingBuyInAmount = amount;
+            _pendingBuyInClubId = clubId;
+            _pendingBuyInClubTableId = clubTableId;
             _pendingBuyInSince = Time.realtimeSinceStartup;
 
             Debug.Log($"[BuyInAuth] Pending host approval | table={tableId} " +
@@ -1192,7 +1260,9 @@ namespace ClubPoker.Game
             if (IsOurPendingRequest(requestId, tableId))
                 ClearPendingBuyIn();
 
-            bool muted = reason == "left_before_approval" &&
+            // Cancelled by leaving the table — via /leave or our own /cancel on
+            // Exit / Back. Same product call for both: no toast.
+            bool muted = (reason == "left_before_approval" || reason == "player_cancelled") &&
                          !LeaveTableHandler.ShowLeftBeforeApprovalToast;
             if (!RefundRecentlyShown && !muted)
                 Core.ToastEvents.Show(GameMessages.BuyInAuthCancelled(reason));
@@ -1201,6 +1271,52 @@ namespace ClubPoker.Game
                               : (TableContext.IsClub ? TableContext.ClubId : null);
             if (!string.IsNullOrEmpty(walletClub))
                 Auth.ClubWallet.RefreshAsync(walletClub).Forget();
+        }
+
+        /// <summary>
+        /// Walking away from the table (Exit or Back) while a buy-in request is
+        /// still with the host: withdraw it so the host isn't left approving a
+        /// player who's gone, and the held chips come back. No confirm — leaving
+        /// is the answer. Fire-and-forget; the ids are read now because the
+        /// caller clears the table context right after. A failed cancel is only
+        /// logged: the server still drops the request on /leave or after 5 min.
+        /// </summary>
+        public void CancelPendingBuyIn()
+        {
+            string requestId = IsAwaitingBuyInApproval ? _pendingBuyInRequestId : null;
+            string clubId    = !string.IsNullOrEmpty(_pendingBuyInClubId)
+                             ? _pendingBuyInClubId : TableContext.ClubId;
+            string rowId     = !string.IsNullOrEmpty(_pendingBuyInClubTableId)
+                             ? _pendingBuyInClubTableId : TableContext.Info?.ClubTableRowId;
+
+            ClearPendingBuyIn();
+
+            if (string.IsNullOrEmpty(requestId))
+                return;
+
+            if (string.IsNullOrEmpty(clubId) || string.IsNullOrEmpty(rowId))
+            {
+                Debug.LogWarning($"[BuyInAuth] Can't cancel request {requestId}: " +
+                                 $"club={clubId} row={rowId}");
+                return;
+            }
+
+            CancelOnServerAsync(clubId, rowId, requestId).Forget();
+        }
+
+        private static async UniTaskVoid CancelOnServerAsync(string clubId, string rowId, string requestId)
+        {
+            try
+            {
+                await Auth.AuthManager.Instance.CancelBuyInRequestAsync(clubId, rowId, requestId);
+                Debug.Log($"[BuyInAuth] Request {requestId} cancelled on leaving the table");
+            }
+            catch (Exception e)
+            {
+                // Already resolved (host answered, or /leave cancelled it first) lands
+                // here too — nothing left to do either way.
+                Debug.LogWarning($"[BuyInAuth] Cancel request {requestId} failed: {e.Message}");
+            }
         }
 
         /// <summary>Forget the pending request and take the banner down. Public so
@@ -1215,6 +1331,8 @@ namespace ClubPoker.Game
             _pendingBuyInRequestId = null;
             _pendingBuyInTableId = null;
             _pendingBuyInAmount = 0;
+            _pendingBuyInClubId = null;
+            _pendingBuyInClubTableId = null;
 
             if (had && PokerTableUI.Instance != null)
                 PokerTableUI.Instance.SetBuyInPending(false);

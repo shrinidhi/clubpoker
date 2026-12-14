@@ -2360,6 +2360,12 @@ namespace ClubPoker.Auth
             string clubId, string tableId, string requestId) =>
             ResolveBuyInRequestAsync(clubId, tableId, requestId, "reject");
 
+        /// <summary>Player side: withdraw our own pending request. The server
+        /// refunds the held chips and emits club:buyin_resolved "cancelled".</summary>
+        public UniTask<ResolveBuyInResponse> CancelBuyInRequestAsync(
+            string clubId, string tableId, string requestId) =>
+            ResolveBuyInRequestAsync(clubId, tableId, requestId, "cancel");
+
         private async UniTask<ResolveBuyInResponse> ResolveBuyInRequestAsync(
             string clubId, string tableId, string requestId, string action)
         {
@@ -2799,7 +2805,14 @@ namespace ClubPoker.Auth
                 JoinWaitingListResponse response =
                     await ApiClient.Instance.Post<JoinWaitingListResponse>(
                         endpoint,
-                        new { }
+                        // Session.Username is empty after an email login; the
+                        // server names the entry from the token anyway.
+                        new
+                        {
+                            username = !string.IsNullOrEmpty(Session?.Username)
+                                ? Session.Username
+                                : Session?.Nickname ?? ""
+                        }
                     );
 
                 return response;

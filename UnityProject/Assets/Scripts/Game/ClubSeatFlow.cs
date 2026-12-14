@@ -52,6 +52,100 @@ namespace ClubPoker.Game
         }
 
         /// <summary>
+        /// At a club table with no seat: watch it. Entering a club table lands here
+        /// (no buy-in popup on arrival — "+" opens it), and so does closing the
+        /// buy-in popup without buying in.
+        ///  - Live table: watch it.
+        ///  - Club row nobody has started (no table behind it yet): show the empty
+        ///    seats; "+" opens the club buy-in, which creates and links the table.
+        /// Only if neither can be shown does it go back.
+        /// </summary>
+        public static void WatchWithoutSeat()
+        {
+            TableContext.EndClubBuyIn();
+
+            string liveTableId = !string.IsNullOrEmpty(TableContext.TableId)
+                ? TableContext.TableId
+                : Row?.TableId;
+
+            if (!string.IsNullOrEmpty(liveTableId) && TableJoinHandler.Instance != null)
+            {
+                Debug.Log($"[ClubSeatFlow] No seat — watching {liveTableId}");
+                TableJoinHandler.Instance.WatchInPlace(liveTableId);
+                return;
+            }
+
+            if (TableJoinHandler.Instance != null && PokerTableUI.Instance != null && Row != null)
+            {
+                TableJoinHandler.Instance.EnterAwaitingFirstBuyIn();
+
+                if (PokerTableUI.Instance.ShowEmptyTableForBuyIn(Row.MaxSeats))
+                {
+                    Debug.Log("[ClubSeatFlow] No seat — showing the unstarted table");
+                    WatchForStartAsync(Row).Forget();
+                    return;
+                }
+
+                Debug.LogWarning("[ClubSeatFlow] Table size unknown — can't show seats, going back");
+            }
+
+            TableExitRouter.GoBackAndClear();
+        }
+
+        private const int START_POLL_MS = 5000;
+
+        // Bumped on every new wait, so only the latest loop keeps polling.
+        private static int _startWatchVersion;
+
+        /// <summary>
+        /// Sitting at an unstarted club row: there's no table to watch, so nothing
+        /// would show another member buying in and taking a seat. Re-read the row
+        /// every few seconds; once it has a live table, switch to watching it, and
+        /// that player's seat appears like on any running table.
+        ///
+        /// Interim, same as the club screen's 5s poll — replace with a socket event
+        /// once the server announces link-club-table, or drop it if the server keeps
+        /// a table linked to every row.
+        /// </summary>
+        private static async UniTaskVoid WatchForStartAsync(ClubTableData row)
+        {
+            int version = ++_startWatchVersion;
+
+            while (true)
+            {
+                await UniTask.Delay(START_POLL_MS, ignoreTimeScale: true);
+
+                // Stop once anything else moved on: another wait started, we left the
+                // table screen, the flow ended, or a table is already ours to show
+                // (our own buy-in created it, or a join is under way).
+                if (version != _startWatchVersion ||
+                    PokerTableUI.Instance == null ||
+                    TableJoinHandler.Instance == null ||
+                    Row != row ||
+                    !string.IsNullOrEmpty(TableContext.TableId) ||
+                    !TableJoinHandler.Instance.IsSpectator)
+                    return;
+
+                string liveTableId = await FetchLinkedTableIdAsync(row);
+
+                if (version != _startWatchVersion || Row != row ||
+                    PokerTableUI.Instance == null || TableJoinHandler.Instance == null ||
+                    !string.IsNullOrEmpty(TableContext.TableId))
+                    return;
+
+                if (string.IsNullOrEmpty(liveTableId))
+                    continue;
+
+                Debug.Log($"[ClubSeatFlow] Row started by another member — watching {liveTableId}");
+
+                row.TableId = liveTableId;
+                TableContext.EnterFromClub(row, liveTableId, TableContext.BackScene);
+                TableJoinHandler.Instance.WatchInPlace(liveTableId);
+                return;
+            }
+        }
+
+        /// <summary>
         /// Resolve the row to a live table id, creating the engine table the first
         /// time anyone buys in. Returns null if it couldn't be created.
         ///
