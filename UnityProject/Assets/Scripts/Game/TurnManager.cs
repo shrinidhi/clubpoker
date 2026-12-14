@@ -30,6 +30,10 @@ namespace ClubPoker.Game
         private long turnEndsAt;
         private long lastServerRemainingMs;
 
+        // Full length of the current turn (timer_start durationMs). Sizes the bar,
+        // so rejoining mid-turn shows it partly drained instead of full.
+        private long turnDurationMs;
+
         // The player for whom game:timer_start was received
         private string turnStartedForPlayerId;
         private bool timerStartReceived;
@@ -178,6 +182,10 @@ namespace ClubPoker.Game
                 turnEndsAt - (localNow + serverClockOffsetMs)
             );
 
+            // Fall back to the remaining time if the server leaves durationMs out:
+            // the bar then starts full, but the countdown is still right.
+            turnDurationMs = Math.Max(durationMs, lastServerRemainingMs);
+
             timerStartReceived = true;
             timerRunning = true;
 
@@ -272,7 +280,7 @@ namespace ClubPoker.Game
             float remainingSeconds = remainingMs / 1000f;
             float totalSeconds = Math.Max(
                 1,
-                lastServerRemainingMs / 1000f
+                turnDurationMs / 1000f
             );
 
             PokerTableUI.Instance.ShowThinkingAndTimer(
@@ -396,6 +404,7 @@ namespace ClubPoker.Game
             turnStartedForPlayerId = null;
             turnEndsAt = 0;
             lastServerRemainingMs = 0;
+            turnDurationMs = 0;
             lastWarnedSecond = -1;
             autoActionSent = false;
         }
@@ -406,6 +415,7 @@ namespace ClubPoker.Game
             timerStartReceived = false;
             turnStartedForPlayerId = null;
             turnEndsAt = 0;
+            turnDurationMs = 0;
         }
 
         public void EndTurn()

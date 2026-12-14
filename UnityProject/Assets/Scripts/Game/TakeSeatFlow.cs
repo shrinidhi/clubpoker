@@ -125,7 +125,13 @@ namespace ClubPoker.Game
                 // on failure so the amount can be corrected.
                 if (ShowBuyInPrompt == null)
                 {
-                    Debug.LogError("[TakeSeat] No buy-in popup bound — put a BuyInPromptBinder in the scene.");
+                    // The table scene has no lobby BuyInView, so nothing binds the
+                    // prompt there. Its own buy-in popup does the same job and
+                    // already reads club chips for club tables, wallet otherwise.
+                    if (OpenTableBuyInPanel(tableId, limits))
+                        return;
+
+                    Debug.LogError("[TakeSeat] No buy-in popup in the scene — neither a BuyInPromptBinder nor a ClubBuyInPanel.");
                     ToastEvents.Show(GameMessages.TakeSeatFailed(GameMessages.SomethingWentWrong));
                     return;
                 }
@@ -245,6 +251,32 @@ namespace ClubPoker.Game
         /// Throws on failure, which the popup shows as its error and the auto path
         /// turns into a toast.
         /// </summary>
+        private static ClubBuyInPanel _tablePanel;
+
+        /// <summary>Open the table scene's buy-in popup. False when the scene has
+        /// none. Confirm goes through the same seat conversion as the auto path;
+        /// a throw keeps the popup open with the error.</summary>
+        private static bool OpenTableBuyInPanel(string tableId, BuyInLimits limits)
+        {
+            if (_tablePanel == null)
+            {
+                ClubBuyInPanel[] found = UnityEngine.Object.FindObjectsOfType<ClubBuyInPanel>(true);
+                _tablePanel = found != null && found.Length > 0 ? found[0] : null;
+            }
+
+            if (_tablePanel == null)
+                return false;
+
+            _tablePanel.Open(
+                tableId,
+                limits.Min,
+                limits.Max,
+                amount => ConfirmAsync(tableId, amount),
+                TableContext.ClubId);
+
+            return true;
+        }
+
         private static UniTask ConfirmAsync(string tableId, int amount)
         {
             if (TableJoinHandler.Instance == null)

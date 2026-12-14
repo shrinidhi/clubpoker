@@ -1498,6 +1498,40 @@ namespace ClubPoker.Game
             _timeoutCoroutine = StartCoroutine(JoinTimeoutCoroutine());
         }
 
+        /// <summary>
+        /// The server's player list decides whether we're seated, not the role we
+        /// asked for. Club entry joins as a spectator unless this device remembers
+        /// a held seat, and that record is device-side: seated from another device,
+        /// or after the app was killed, it's missing. The server kept us seated and
+        /// dealt us in, while the screen showed the Spectator badge and "+" next to
+        /// our own action buttons.
+        ///
+        /// Only spectator → seated. A stand-up still lists us (standingUp) until
+        /// moved_to_spectator arrives, so that window is left alone.
+        /// </summary>
+        private void ReconcileSeatedFromState(GameStateUpdatePayload state)
+        {
+            if (!IsSpectator || IsStoodUp || _standUpSentToServer || state?.Players == null)
+                return;
+
+            string myId = GetCurrentPlayerId();
+            GamePlayer me = state.Players.Find(p => p != null && p.Id == myId);
+
+            if (me == null || me.StandingUp)
+                return;
+
+            Debug.LogWarning($"[TableJoinHandler] Joined {state.TableId} as spectator but the " +
+                             $"server has us seated at seat {me.Seat} — switching to seated.");
+
+            IsSpectator = false;
+
+            if (TableContext.IsClub)
+                HeldClubSeat.Remember(state.TableId);
+
+            if (PokerTableUI.Instance != null)
+                PokerTableUI.Instance.SetSpectatorMode(false);
+        }
+
         private void OnStateUpdateReceived(string json)
         {
             Debug.Log($"[TableJoinHandler] state_update: {json}");
@@ -1530,6 +1564,11 @@ namespace ClubPoker.Game
                 }
                 currentGameState = state;
                 _voluntaryStraddleAvailable = state.VoluntaryStraddle && !state.StraddleEnabled;
+
+                // Before the join handling below, so the seat gets remembered and a
+                // scene load starts in the right role.
+                ReconcileSeatedFromState(state);
+
                 if (_waitingForConfirmation)
                 {
                     StopTimeoutCoroutine();

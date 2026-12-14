@@ -23,6 +23,10 @@ public class AdminPosterUploadPopupScript : MonoBehaviour
 
     [Header("Submit")]
     public Button Save_Button;
+    [Tooltip("Save button image once a poster is picked.")]
+    public Sprite SaveActiveSprite;
+    [Tooltip("Save button image before a poster is picked.")]
+    public Sprite SaveInactiveSprite;
 
     [Header("Shared")]
     public AlertPopup AlertPopup;             // close-without-save confirm
@@ -152,15 +156,15 @@ public class AdminPosterUploadPopupScript : MonoBehaviour
         if (Save_Button == null)
             return;
 
-        bool hasPhoto =
-            !string.IsNullOrEmpty(_dataUri);
+        // Live as soon as a poster is picked. A missing end time is reported on
+        // tap (OnSaveTap) instead: a greyed-out button never said what was missing.
+        bool hasPhoto = !string.IsNullOrEmpty(_dataUri);
 
-        bool hasDate =
-            _hasConfirmedDate &&
-            !string.IsNullOrEmpty(_expiresAtUtc);
+        Save_Button.interactable = hasPhoto;
 
-        Save_Button.interactable =
-            hasPhoto && hasDate;
+        Sprite sprite = hasPhoto ? SaveActiveSprite : SaveInactiveSprite;
+        if (sprite != null && Save_Button.image != null)
+            Save_Button.image.sprite = sprite;
     }
     private void OnPickTap()
     {

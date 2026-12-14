@@ -189188,6 +189188,8 @@ MonoBehaviour:
   UploadArea_Button: {fileID: 1806626231}
   Preview_Image: {fileID: 712878924}
   Save_Button: {fileID: 904158011}
+  SaveActiveSprite: {fileID: 21300000, guid: 85b4ab3c7021c42e99d67aa3906ad7e4, type: 3}
+  SaveInactiveSprite: {fileID: 21300000, guid: d37c513851a814b439d0d094c5eb6159, type: 3}
   AlertPopup: {fileID: 1610805749}
   SelectDateButton: {fileID: 724513908}
   AdminPosterDateSelectScript: {fileID: 570288968}

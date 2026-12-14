@@ -80,7 +80,7 @@ public class DiamondIAPManager : MonoBehaviour
     {
         if (package == null)
         {
-            FailPurchase("Package data missing");
+            FailPurchase(Loc.Get("purchase_failed"), "Package data missing");
             return;
         }
 
@@ -91,13 +91,13 @@ public class DiamondIAPManager : MonoBehaviour
     {
         if (string.IsNullOrWhiteSpace(packageId))
         {
-            FailPurchase("Package ID missing");
+            FailPurchase(Loc.Get("purchase_failed"), "Package ID missing");
             return;
         }
 
         if (isPurchasing)
         {
-            PurchaseFailed?.Invoke("Purchase already in progress");
+            PurchaseFailed?.Invoke(Loc.Get("purchase_in_progress"));
             return;
         }
 
@@ -151,7 +151,7 @@ public class DiamondIAPManager : MonoBehaviour
             isProductsLoaded = false;
 
             Debug.LogError("[IAP] Initialization exception: " + e);
-            PurchaseFailed?.Invoke("IAP initialization failed");
+            PurchaseFailed?.Invoke(Loc.Get("purchase_unavailable"));
         }
     }
 
@@ -205,7 +205,7 @@ public class DiamondIAPManager : MonoBehaviour
 
         if (!isProductsLoaded)
         {
-            PurchaseFailed?.Invoke("No IAP products available");
+            PurchaseFailed?.Invoke(Loc.Get("purchase_unavailable"));
             return;
         }
 
@@ -257,7 +257,7 @@ public class DiamondIAPManager : MonoBehaviour
             Debug.LogWarning("[IAP] IAP not ready. Initializing...");
 
             InitializeRealIAP();
-            PurchaseFailed?.Invoke("IAP is not ready. Please try again.");
+            PurchaseFailed?.Invoke(Loc.Get("purchase_not_ready"));
             return;
         }
 
@@ -265,13 +265,13 @@ public class DiamondIAPManager : MonoBehaviour
 
         if (product == null)
         {
-            FailPurchase("Product not found: " + packageId);
+            FailPurchase(Loc.Get("purchase_product_unavailable"), "Product not found: " + packageId);
             return;
         }
 
         if (!product.availableToPurchase)
         {
-            FailPurchase("Product unavailable: " + packageId);
+            FailPurchase(Loc.Get("purchase_product_unavailable"), "Product unavailable: " + packageId);
             return;
         }
 
@@ -295,7 +295,7 @@ public class DiamondIAPManager : MonoBehaviour
     {
         if (order == null)
         {
-            FailPurchase("Purchase order missing");
+            FailPurchase(Loc.Get("purchase_failed"), "Purchase order missing");
             return;
         }
 
@@ -303,7 +303,7 @@ public class DiamondIAPManager : MonoBehaviour
 
         if (product == null)
         {
-            FailPurchase("Purchased product missing");
+            FailPurchase(Loc.Get("purchase_failed"), "Purchased product missing");
             return;
         }
 
@@ -313,19 +313,19 @@ public class DiamondIAPManager : MonoBehaviour
 
         if (string.IsNullOrEmpty(packageId))
         {
-            FailPurchase("Purchased package ID missing");
+            FailPurchase(Loc.Get("purchase_failed"), "Purchased package ID missing");
             return;
         }
 
         if (string.IsNullOrEmpty(transactionId))
         {
-            FailPurchase("Transaction ID missing");
+            FailPurchase(Loc.Get("purchase_failed"), "Transaction ID missing");
             return;
         }
 
         if (string.IsNullOrEmpty(receipt))
         {
-            FailPurchase("Receipt missing");
+            FailPurchase(Loc.Get("purchase_failed"), "Receipt missing");
             return;
         }
 
@@ -378,10 +378,47 @@ public class DiamondIAPManager : MonoBehaviour
         pendingRealOrder = null;
         isPurchasing = false;
 
-        string message = order != null ? order.FailureReason.ToString() : Loc.Get("purchase_failed");
+        // The raw reason ("PurchasingUnavailable") is for the log only. Players get
+        // a sentence that says what happened and what to do next.
+        string reason = order != null ? order.FailureReason.ToString() : "no order";
+        string details = order?.Details;
 
-        Debug.LogError("[IAP] Purchase failed: " + message);
-        PurchaseFailed?.Invoke(message);
+        Debug.LogError($"[IAP] Purchase failed: {reason}" +
+                       (string.IsNullOrEmpty(details) ? "" : $" | {details}"));
+
+        PurchaseFailed?.Invoke(order != null
+            ? MessageFor(order.FailureReason)
+            : Loc.Get("purchase_failed"));
+    }
+
+    private static string MessageFor(PurchaseFailureReason reason)
+    {
+        switch (reason)
+        {
+            case PurchaseFailureReason.UserCancelled:
+            case PurchaseFailureReason.OrderCancelled:
+                return Loc.Get("purchase_cancelled");
+
+            case PurchaseFailureReason.PurchasingUnavailable:
+            case PurchaseFailureReason.StoreNotConnected:
+            case PurchaseFailureReason.NotSupported:
+                return Loc.Get("purchase_unavailable");
+
+            case PurchaseFailureReason.ExistingPurchasePending:
+                return Loc.Get("purchase_in_progress");
+
+            case PurchaseFailureReason.ProductUnavailable:
+                return Loc.Get("purchase_product_unavailable");
+
+            case PurchaseFailureReason.PaymentDeclined:
+                return Loc.Get("purchase_payment_declined");
+
+            case PurchaseFailureReason.UserNotAuthenticated:
+                return Loc.Get("purchase_sign_in_required");
+
+            default:
+                return Loc.Get("purchase_failed");
+        }
     }
 
     private void OnPurchaseDeferred(DeferredOrder order)
@@ -389,7 +426,7 @@ public class DiamondIAPManager : MonoBehaviour
         isPurchasing = false;
 
         Debug.LogWarning("[IAP] Purchase deferred");
-        PurchaseFailed?.Invoke("Purchase is waiting for approval");
+        PurchaseFailed?.Invoke(Loc.Get("purchase_pending_approval"));
     }
 
     private void SimulatePurchase(string packageId)
@@ -449,10 +486,18 @@ public class DiamondIAPManager : MonoBehaviour
         PurchaseFailed?.Invoke(finalMessage);
     }
 
+    /// <summary>Show <paramref name="message"/> to the player; log the technical
+    /// <paramref name="logDetail"/> instead of putting it on screen.</summary>
+    public void FailPurchase(string message, string logDetail)
+    {
+        Debug.LogError("[IAP] " + logDetail);
+        FailPurchase(message);
+    }
+
     public void CancelPurchase()
     {
         isPurchasing = false;
-        PurchaseFailed?.Invoke("Purchase cancelled");
+        PurchaseFailed?.Invoke(Loc.Get("purchase_cancelled"));
     }
 
     public string GetLocalizedPrice(string packageId)
