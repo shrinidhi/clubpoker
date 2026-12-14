@@ -165,7 +165,7 @@ namespace ClubPoker.Game
         public TextMeshProUGUI StraddleNextHandLabel;
 
         private int _lastStraddleSeat = -1;
-
+        public bool Is_Sperator;
         private void Awake()
         {
             if (Instance != null && Instance != this)
@@ -691,6 +691,7 @@ namespace ClubPoker.Game
             if (spectatorLabel != null)
                 spectatorLabel.SetActive(isSpectator);
 
+            Is_Sperator = isSpectator;
             // The role decides "+" vs OPEN, and it can change with no state_update
             // of its own — standing up, or being moved to spectator. Without this
             // the seats keep the old marker until the next snapshot lands.
@@ -716,6 +717,8 @@ namespace ClubPoker.Game
             if (spectatorLabel != null && TableJoinHandler.Instance != null)
                 spectatorLabel.SetActive(!pending && TableJoinHandler.Instance.IsSpectator);
 
+
+            Is_Sperator = TableJoinHandler.Instance.IsSpectator;
             // Empty seats show "+" to a spectator — tapping one while waiting would
             // only be refused, so let the seats redraw for the new state.
             SyncEmptySeats();
@@ -2447,6 +2450,8 @@ namespace ClubPoker.Game
                     playerId,
                     System.StringComparison.OrdinalIgnoreCase))
                 {
+                    if (Is_Sperator)
+                        return;
                     player.ShowChatMessage(message);
                     return;
                 }

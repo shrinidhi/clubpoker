@@ -1106,6 +1106,9 @@ private void SetAndroidKeyboardResize()
             if (string.IsNullOrWhiteSpace(message))
                 return;
 
+            if (!PokerTableUI.Instance.Is_Sperator)
+                return;
+
             if (opponentChatCoroutine != null)
             {
                 StopCoroutine(opponentChatCoroutine);
