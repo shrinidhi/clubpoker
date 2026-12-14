@@ -177,7 +177,6 @@ public class CareerScreenScript : MonoBehaviour
             VariantPanel.SetActive(false);
 
         ResetRange();
-
         isInitialized = true;
         Days30ButtonOnTap();
 
@@ -408,6 +407,8 @@ public class CareerScreenScript : MonoBehaviour
 
         selectedTableScope = scope;
         selectedVariant = variantValue;
+
+        UpdateVariantButtonHighlights(scope, variantValue);
         if (VariantIcon != null)
         {
             bool isHighlighted =
@@ -901,6 +902,58 @@ public class CareerScreenScript : MonoBehaviour
                 item.Enabled = enabled;
                 return;
             }
+        }
+    }
+
+
+    private void UpdateVariantButtonHighlights(
+     TableFilterScope scope,
+     string selectedValue)
+    {
+        UpdateContentHighlights(VariantContent, null);
+        UpdateContentHighlights(ClubVariantContent, null);
+        UpdateContentHighlights(FriendTableVariantContent, null);
+
+        Transform selectedContent = null;
+
+        switch (scope)
+        {
+            case TableFilterScope.Club:
+                selectedContent = ClubVariantContent;
+                break;
+
+            case TableFilterScope.Friend:
+                selectedContent = FriendTableVariantContent;
+                break;
+        }
+
+        UpdateContentHighlights(selectedContent, selectedValue);
+    }
+
+    private void UpdateContentHighlights(
+        Transform content,
+        string selectedValue)
+    {
+        if (content == null)
+            return;
+
+        foreach (Transform child in content)
+        {
+            VariantPrefabScript prefab =
+                child.GetComponent<VariantPrefabScript>();
+
+            if (prefab == null)
+                continue;
+
+            bool isSelected =
+                !string.IsNullOrEmpty(selectedValue) &&
+                string.Equals(
+                    prefab.VariantValue,
+                    selectedValue,
+                    StringComparison.OrdinalIgnoreCase
+                );
+
+            prefab.SetSelected(isSelected);
         }
     }
 }

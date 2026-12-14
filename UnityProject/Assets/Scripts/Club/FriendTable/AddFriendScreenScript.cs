@@ -1,3 +1,4 @@
+
 using System;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
@@ -9,34 +10,30 @@ using ClubPoker.Networking;
 
 public class AddFriendScreenScript : MonoBehaviour
 {
+    [Header("UI")]
     public Button CloseButton;
     public InputField EnterNameInputField;
     public Button SendRequestButton;
 
-    public InputField EnterPlayerIDInputField;
-    public Button SendRequsingIDButton;
-
-    public SendFriendRequestResponse CreatedRequest { get; private set; }
-    public event Action<SendFriendRequestResponse> OnFriendRequestSent;
-
-    private string sentUsername;
-
     public GameObject FriendTableScreen;
 
+    public SendFriendRequestResponse CreatedRequest { get; private set; }
     public PlayerByUsernameData FoundPlayer { get; private set; }
 
-  
+    public event Action<SendFriendRequestResponse> OnFriendRequestSent;
     public event Action<PlayerByUsernameData> OnPlayerFound;
 
     private bool busy;
     private int viewVersion;
+    private string sentInput;
 
     [Header("Keyboard Popup Adjustment")]
-    private RectTransform popupRect;
-    private string sentPlayerCode;
-    private Vector2 originalPos;
-    private bool isMovedUp = false;
+    [SerializeField] private RectTransform popupRect;
     public float moveUpY = 500f;
+
+    private Vector2 originalPos;
+    private bool isMovedUp;
+
     private void Awake()
     {
         if (CloseButton != null)
@@ -45,18 +42,14 @@ public class AddFriendScreenScript : MonoBehaviour
         if (SendRequestButton != null)
             SendRequestButton.onClick.AddListener(SendRequestButtonOnTap);
 
-        if (SendRequsingIDButton != null)
-            SendRequsingIDButton.onClick.AddListener(
-                SendRequestByIDButtonOnTap);
-
         if (EnterNameInputField != null)
-            EnterNameInputField.onValueChanged.AddListener(
-                OnUsernameChanged);
+            EnterNameInputField.onValueChanged.AddListener(OnInputChanged);
 
-        if (EnterPlayerIDInputField != null)
-            EnterPlayerIDInputField.onValueChanged.AddListener(
-                OnPlayerCodeChanged);
+        if (popupRect == null)
+            popupRect = GetComponent<RectTransform>();
 
+        if (popupRect != null)
+            originalPos = popupRect.anchoredPosition;
     }
 
     private void OnEnable()
@@ -65,14 +58,10 @@ public class AddFriendScreenScript : MonoBehaviour
 
         FoundPlayer = null;
         CreatedRequest = null;
-        sentUsername = null;
-        sentPlayerCode = null;
+        sentInput = null;
 
         if (EnterNameInputField != null)
             EnterNameInputField.SetTextWithoutNotify("");
-
-        if (EnterPlayerIDInputField != null)
-            EnterPlayerIDInputField.SetTextWithoutNotify("");
 
         UpdateControls();
     }
@@ -80,163 +69,29 @@ public class AddFriendScreenScript : MonoBehaviour
     private void OnDisable()
     {
         ++viewVersion;
+
+        if (popupRect != null && isMovedUp)
+        {
+            popupRect.anchoredPosition = originalPos;
+            isMovedUp = false;
+        }
     }
 
     private void CloseButtonOnTap()
     {
         if (busy)
             return;
-        FriendTableScreen.SetActive(true);
+
+        if (FriendTableScreen != null)
+            FriendTableScreen.SetActive(true);
+
         gameObject.SetActive(false);
     }
 
-    private void OnUsernameChanged(string value)
+    private void OnInputChanged(string value)
     {
         FoundPlayer = null;
         CreatedRequest = null;
-
-        if (!string.IsNullOrWhiteSpace(value))
-        {
-            if (EnterPlayerIDInputField != null)
-                EnterPlayerIDInputField.SetTextWithoutNotify("");
-
-            sentPlayerCode = null;
-        }
-
-        UpdateControls();
-    }
-    private void SendRequestByIDButtonOnTap()
-    {
-        if (busy)
-            return;
-
-        string playerCode = EnterPlayerIDInputField != null
-            ? EnterPlayerIDInputField.text.Trim()
-            : "";
-
-        if (string.IsNullOrWhiteSpace(playerCode))
-            return;
-
-        if (string.Equals(
-            playerCode,
-            sentPlayerCode,
-            StringComparison.OrdinalIgnoreCase))
-        {
-            SetMessage(Loc.Get("friend.already_sent"));
-            return;
-        }
-
-        FindPlayerByCodeAsync(playerCode, viewVersion).Forget();
-    }
-
-    private async UniTask FindPlayerByCodeAsync(
-    string playerCode,
-    int version)
-    {
-        busy = true;
-        FoundPlayer = null;
-        CreatedRequest = null;
-        UpdateControls();
-
-        SendFriendRequestResponse sentRequest = null;
-
-        try
-        {
-            var manager = AuthManager.Instance;
-
-            if (manager == null)
-                throw new InvalidOperationException(
-                    "AuthManager is not ready.");
-
-            string myId = manager.Session?.Id;
-
-            // GET player details using player code.
-            PlayerByCodeData player =
-                await manager.GetPlayerByCodeAsync(playerCode);
-
-            if (!IsCurrent(version))
-                return;
-
-            if (AuthManager.Instance != manager ||
-                !string.Equals(
-                    myId,
-                    manager.Session?.Id,
-                    StringComparison.Ordinal))
-            {
-                throw new InvalidOperationException(
-                    "Your session changed. Reopen this screen and try again.");
-            }
-
-            if (string.IsNullOrWhiteSpace(player.Id))
-                throw new Exception("Player not found.");
-
-            if (!string.IsNullOrWhiteSpace(myId) &&
-                string.Equals(
-                    myId,
-                    player.Id,
-                    StringComparison.OrdinalIgnoreCase))
-            {
-                SetMessage(Loc.Get("friend.not_yourself"));
-                return;
-            }
-
-            // POST friend request using the returned player ID.
-            sentRequest =
-                await manager.SendFriendRequestAsync(player.Id);
-
-            if (AuthManager.Instance != manager ||
-                !string.Equals(
-                    myId,
-                    manager.Session?.Id,
-                    StringComparison.Ordinal))
-                return;
-
-            if (IsCurrent(version))
-            {
-                CreatedRequest = sentRequest;
-                sentPlayerCode = playerCode;
-                FriendTableScreen.SetActive(true);
-                gameObject.SetActive(false);
-                SetMessage(Loc.Get("friend.request_sent"));
-            }
-        }
-        catch (Exception e)
-        {
-            if (IsCurrent(version))
-                SetMessage(PlayerError.Text(e));
-
-            Debug.LogError(
-                "[Add Friend By Code] Request failed: " + e.Message);
-        }
-        finally
-        {
-            if (this != null)
-            {
-                busy = false;
-                UpdateControls();
-            }
-        }
-
-        if (this == null || sentRequest == null)
-            return;
-
-        if (IsCurrent(version))
-            OnFriendRequestSent?.Invoke(sentRequest);
-    }
-
-
-    private void OnPlayerCodeChanged(string value)
-    {
-        FoundPlayer = null;
-        CreatedRequest = null;
-
-        if (!string.IsNullOrWhiteSpace(value))
-        {
-            if (EnterNameInputField != null)
-                EnterNameInputField.SetTextWithoutNotify("");
-
-            sentUsername = null;
-        }
 
         UpdateControls();
     }
@@ -246,23 +101,40 @@ public class AddFriendScreenScript : MonoBehaviour
         if (busy)
             return;
 
-        string username = EnterNameInputField != null
+        string value = EnterNameInputField != null
             ? EnterNameInputField.text.Trim()
             : "";
 
-        if (string.IsNullOrWhiteSpace(username))
+        if (string.IsNullOrWhiteSpace(value))
         {
             SetMessage(Loc.Get("friend.enter_username"));
             return;
         }
 
-        if (string.Equals(username, sentUsername, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(
+            value,
+            sentInput,
+            StringComparison.OrdinalIgnoreCase))
         {
             SetMessage(Loc.Get("friend.already_sent"));
             return;
         }
 
-        FindPlayerAsync(username, viewVersion).Forget();
+        FindAndSendFriendRequestAsync(value, viewVersion).Forget();
+    }
+
+    private bool IsSevenDigitPlayerId(string value)
+    {
+        if (value == null || value.Length != 7)
+            return false;
+
+        foreach (char c in value)
+        {
+            if (c < '0' || c > '9')
+                return false;
+        }
+
+        return true;
     }
 
     private bool IsCurrent(int version)
@@ -272,67 +144,187 @@ public class AddFriendScreenScript : MonoBehaviour
                version == viewVersion;
     }
 
-    private async UniTask FindPlayerAsync(string username, int version)
+    private bool IsLookupNotFound(Exception e)
+    {
+        if (e is ApiException apiException)
+            return apiException.Code == "U004";
+
+        return e is InvalidOperationException &&
+                   e.Message == "Player lookup returned no player."
+               || e.GetType() == typeof(Exception) &&
+                   e.Message == "Player not found.";
+    }
+
+    private async UniTask<string> TryFindByUsernameAsync(
+        AuthManager manager,
+        string value)
+    {
+        try
+        {
+            PlayerByUsernameData player =
+                await manager.GetPlayerByUsernameAsync(value);
+
+            if (player == null || string.IsNullOrWhiteSpace(player.Id))
+                return null;
+
+            FoundPlayer = player;
+            return player.Id;
+        }
+        catch (ApiException e) when (e.Code == "U004")
+        {
+            return null;
+        }
+        catch (Exception e) when (IsLookupNotFound(e))
+        {
+            return null;
+        }
+    }
+
+    private async UniTask<string> TryFindByPlayerCodeAsync(
+        AuthManager manager,
+        string value)
+    {
+        try
+        {
+            PlayerByCodeData player =
+                await manager.GetPlayerByCodeAsync(value);
+
+            if (player == null || string.IsNullOrWhiteSpace(player.Id))
+                return null;
+
+            return player.Id;
+        }
+        catch (ApiException e) when (e.Code == "U004")
+        {
+            return null;
+        }
+        catch (Exception e) when (IsLookupNotFound(e))
+        {
+            return null;
+        }
+    }
+
+    private async UniTask FindAndSendFriendRequestAsync(
+        string value,
+        int version)
     {
         busy = true;
         FoundPlayer = null;
         CreatedRequest = null;
         UpdateControls();
 
-        PlayerByUsernameData player = null;
         SendFriendRequestResponse sentRequest = null;
+        PlayerByUsernameData usernamePlayer = null;
 
         try
         {
-            var manager = AuthManager.Instance;
+            AuthManager manager = AuthManager.Instance;
+
             if (manager == null)
-                throw new InvalidOperationException("AuthManager is not ready.");
+                throw new InvalidOperationException(
+                    "AuthManager is not ready.");
 
             string myId = manager.Session?.Id;
-            var result = await manager.GetPlayerByUsernameAsync(username);
+            string recipientId = null;
+
+            bool isPlayerCode = IsSevenDigitPlayerId(value);
+
+            if (isPlayerCode)
+            {
+                recipientId = await TryFindByPlayerCodeAsync(
+                    manager, value);
+
+                if (!IsCurrent(version))
+                    return;
+
+                if (string.IsNullOrWhiteSpace(recipientId))
+                {
+                    recipientId = await TryFindByUsernameAsync(
+                        manager, value);
+                }
+            }
+            else
+            {
+                recipientId = await TryFindByUsernameAsync(
+                    manager, value);
+
+                if (!IsCurrent(version))
+                    return;
+
+                if (string.IsNullOrWhiteSpace(recipientId))
+                {
+                    recipientId = await TryFindByPlayerCodeAsync(
+                        manager, value);
+                }
+            }
 
             if (!IsCurrent(version))
                 return;
 
+            usernamePlayer = FoundPlayer;
+
+            
             if (AuthManager.Instance != manager ||
-                !string.Equals(myId, manager.Session?.Id, StringComparison.Ordinal))
+                !string.Equals(
+                    myId,
+                    manager.Session?.Id,
+                    StringComparison.Ordinal))
             {
                 throw new InvalidOperationException(
                     "Your session changed. Reopen this screen and try again.");
             }
 
+            if (string.IsNullOrWhiteSpace(recipientId))
+            {
+                SetMessage(
+                    "No player found with that username or Player ID");
+                return;
+            }
+
             if (!string.IsNullOrWhiteSpace(myId) &&
-                string.Equals(myId, result.Id, StringComparison.OrdinalIgnoreCase))
+                string.Equals(
+                    myId,
+                    recipientId,
+                    StringComparison.OrdinalIgnoreCase))
             {
                 SetMessage(Loc.Get("friend.not_yourself"));
                 return;
             }
+            sentRequest = await manager.SendFriendRequestAsync(recipientId);
 
-            player = result;
-            FoundPlayer = player;
-            
-          
-            sentRequest = await manager.SendFriendRequestAsync(player.Id);
-
-            if (AuthManager.Instance != manager ||
-                !string.Equals(myId, manager.Session?.Id, StringComparison.Ordinal))
+            if (!IsCurrent(version))
                 return;
 
-            if (IsCurrent(version))
+            if (AuthManager.Instance != manager ||
+                !string.Equals(
+                    myId,
+                    manager.Session?.Id,
+                    StringComparison.Ordinal))
             {
-                CreatedRequest = sentRequest;
-                sentUsername = username;
-                FriendTableScreen.SetActive(true);
-                gameObject.SetActive(false);
-                SetMessage(Loc.Get("friend.request_sent"));
+                throw new InvalidOperationException(
+                    "Your session changed. Please try again.");
             }
+
+            CreatedRequest = sentRequest;
+            sentInput = value;
+
+            SetMessage(Loc.Get("friend.request_sent"));
+
+            OnPlayerFound?.Invoke(usernamePlayer);
+            OnFriendRequestSent?.Invoke(sentRequest);
+
+            if (FriendTableScreen != null)
+                FriendTableScreen.SetActive(true);
+
+            gameObject.SetActive(false);
         }
         catch (Exception e)
         {
             if (IsCurrent(version))
                 SetMessage(PlayerError.Text(e));
 
-            Debug.LogError("[Add Friend] Request failed: " + e.Message);
+            Debug.LogError(
+                "[Add Friend] Request failed: " + e.Message);
         }
         finally
         {
@@ -342,14 +334,6 @@ public class AddFriendScreenScript : MonoBehaviour
                 UpdateControls();
             }
         }
-
-        if (this == null || sentRequest == null)
-            return;
-
-        if (IsCurrent(version))
-            OnPlayerFound?.Invoke(player);
-
-        OnFriendRequestSent?.Invoke(sentRequest);
     }
 
     private void UpdateControls()
@@ -360,36 +344,18 @@ public class AddFriendScreenScript : MonoBehaviour
         if (EnterNameInputField != null)
             EnterNameInputField.interactable = !busy;
 
-        if (EnterPlayerIDInputField != null)
-            EnterPlayerIDInputField.interactable = !busy;
-
-        string username = EnterNameInputField != null
+        string value = EnterNameInputField != null
             ? EnterNameInputField.text.Trim()
-            : "";
-
-        string playerCode = EnterPlayerIDInputField != null
-            ? EnterPlayerIDInputField.text.Trim()
             : "";
 
         if (SendRequestButton != null)
         {
             SendRequestButton.interactable =
                 !busy &&
-                !string.IsNullOrWhiteSpace(username) &&
+                !string.IsNullOrWhiteSpace(value) &&
                 !string.Equals(
-                    username,
-                    sentUsername,
-                    StringComparison.OrdinalIgnoreCase);
-        }
-
-        if (SendRequsingIDButton != null)
-        {
-            SendRequsingIDButton.interactable =
-                !busy &&
-                !string.IsNullOrWhiteSpace(playerCode) &&
-                !string.Equals(
-                    playerCode,
-                    sentPlayerCode,
+                    value,
+                    sentInput,
                     StringComparison.OrdinalIgnoreCase);
         }
     }
@@ -397,6 +363,34 @@ public class AddFriendScreenScript : MonoBehaviour
     private void SetMessage(string message)
     {
         InformationPrefabScript.Instance.ShowMessage(message);
+    }
+
+    private void Update()
+    {
+        if (TouchScreenKeyboard.visible)
+            MovePopupUp();
+        else
+            MovePopupDown();
+    }
+
+    private void MovePopupUp()
+    {
+        if (isMovedUp || popupRect == null)
+            return;
+
+        isMovedUp = true;
+
+        popupRect.anchoredPosition =
+            originalPos + new Vector2(0, moveUpY);
+    }
+
+    private void MovePopupDown()
+    {
+        if (!isMovedUp || popupRect == null)
+            return;
+
+        isMovedUp = false;
+        popupRect.anchoredPosition = originalPos;
     }
 
     private void OnDestroy()
@@ -408,48 +402,8 @@ public class AddFriendScreenScript : MonoBehaviour
             SendRequestButton.onClick.RemoveListener(
                 SendRequestButtonOnTap);
 
-        if (SendRequsingIDButton != null)
-            SendRequsingIDButton.onClick.RemoveListener(
-                SendRequestByIDButtonOnTap);
-
         if (EnterNameInputField != null)
             EnterNameInputField.onValueChanged.RemoveListener(
-                OnUsernameChanged);
-
-        if (EnterPlayerIDInputField != null)
-            EnterPlayerIDInputField.onValueChanged.RemoveListener(
-                OnPlayerCodeChanged);
-    }
-
-    private void Update()
-    {
-        if (TouchScreenKeyboard.visible)
-        {
-            MovePopupUp();
-        }
-        else
-        {
-            MovePopupDown();
-        }
-    }
-    private void MovePopupUp()
-    {
-        if (isMovedUp)
-            return;
-
-        isMovedUp = true;
-
-        popupRect.anchoredPosition =
-            originalPos + new Vector2(0, moveUpY);
-    }
-
-    private void MovePopupDown()
-    {
-        if (!isMovedUp)
-            return;
-
-        isMovedUp = false;
-
-        popupRect.anchoredPosition = originalPos;
+                OnInputChanged);
     }
 }

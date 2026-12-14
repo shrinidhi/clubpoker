@@ -46,7 +46,20 @@ public class FriendTableScreenScript : MonoBehaviour
     private readonly HashSet<string> removingIds = new HashSet<string>();
     private readonly HashSet<string> deletingMyTableIds = new HashSet<string>();
 
+    // Existing UI prefabs indexed by their API IDs.
+    private readonly Dictionary<string, Friendprefab> friendRows =
+        new Dictionary<string, Friendprefab>();
+
+    private readonly Dictionary<string, global::FriendTablePrefab> friendTableRows =
+        new Dictionary<string, global::FriendTablePrefab>();
+
+    private readonly Dictionary<string, Mytableprefab> myTableRows =
+        new Dictionary<string, Mytableprefab>();
+
     private int viewVersion;
+
+    // True only when actual UI data has changed.
+    private bool layoutDirty;
 
     private void Awake()
     {
@@ -84,11 +97,16 @@ public class FriendTableScreenScript : MonoBehaviour
     private void OnDisable()
     {
         ClubSocketHandler.OnFriendsChanged -= OnSocketFriendsChanged;
+
         ++viewVersion;
 
         if (SocketManager.Instance != null)
             SocketManager.Instance.Off("friend:table_updated");
     }
+
+    // --------------------------------------------------
+    // RELOAD
+    // --------------------------------------------------
 
     public void Reload()
     {
@@ -99,11 +117,9 @@ public class FriendTableScreenScript : MonoBehaviour
 
         SelectedTable = null;
 
-        ClearFriends();
-        ClearTables();
-        ClearMyTables();
-
-        SetText(FriendCount_Text, "-");
+        // Do not clear existing prefabs.
+        // Existing data will be compared with the new API response.
+        layoutDirty = false;
 
         LoadAsync(version).Forget();
     }
@@ -121,10 +137,14 @@ public class FriendTableScreenScript : MonoBehaviour
             LoadFriendsAsync(version),
             LoadMyTablesAsync(version),
             LoadTablesAsync(version)
-            
         );
 
-        await RefreshLayoutAsync(version);
+        if (!IsCurrent(version))
+            return;
+
+        // Rebuild only if something actually changed.
+        if (layoutDirty)
+            await RefreshLayoutAsync(version);
     }
 
     // --------------------------------------------------
@@ -159,7 +179,7 @@ public class FriendTableScreenScript : MonoBehaviour
             if (!IsCurrent(version) || !IsSameSession(sessionId))
                 return;
 
-            var ids = new HashSet<string>();
+            var receivedIds = new HashSet<string>();
 
             if (response.Friends != null)
             {
@@ -167,42 +187,95 @@ public class FriendTableScreenScript : MonoBehaviour
                 {
                     if (data == null ||
                         string.IsNullOrWhiteSpace(data.FriendshipId) ||
-                        !ids.Add(data.FriendshipId))
+                        !receivedIds.Add(data.FriendshipId))
                         continue;
 
+                    // Existing friend found.
+                    if (friendRows.TryGetValue(data.FriendshipId, out Friendprefab existing))
+                    {
+                        if (existing == null)
+                        {
+                            friendRows.Remove(data.FriendshipId);
+                        }
+                        else
+                        {
+                            var old = existing.Data;
+
+                            bool changed =
+                                old == null ||
+                                old.Username != data.Username ||
+                                old.Nickname != data.Nickname;
+
+                            if (changed)
+                            {
+                                existing.SetData(data, RemoveFriendOnTap);
+                                layoutDirty = true;
+                            }
+
+                            continue;
+                        }
+                    }
+
+                    // New friend.
                     GameObject instance = Instantiate(
                         Friend_Prefab,
                         Friend_Content);
 
                     var row = instance.GetComponent<Friendprefab>();
 
-                    friends.Add(row);
+                    if (row == null)
+                    {
+                        Destroy(instance);
+                        continue;
+                    }
 
                     row.SetData(data, RemoveFriendOnTap);
                     row.SetBusy(removingIds.Contains(data.FriendshipId));
 
                     instance.SetActive(true);
+
+                    friends.Add(row);
+                    friendRows[data.FriendshipId] = row;
+
+                    layoutDirty = true;
                 }
             }
 
-            SetText(
-                FriendCount_Text,
-                Loc.Get("friend.my_friends_count",
-                ("count", friends.Count.ToString(CultureInfo.InvariantCulture))));
+            // Remove friends missing from the latest API response.
+            var removeIds = new List<string>();
 
-            await RefreshLayoutAsync(version);
+            foreach (var pair in friendRows)
+            {
+                if (!receivedIds.Contains(pair.Key))
+                    removeIds.Add(pair.Key);
+            }
+
+            foreach (string id in removeIds)
+            {
+                if (friendRows.TryGetValue(id, out Friendprefab row) && row != null)
+                {
+                    friends.Remove(row);
+                    Destroy(row.gameObject);
+                }
+
+                friendRows.Remove(id);
+                layoutDirty = true;
+            }
+
+            string countText = Loc.Get(
+                "friend.my_friends_count",
+                ("count", receivedIds.Count.ToString(CultureInfo.InvariantCulture)));
+
+            SetTextIfChanged(FriendCount_Text, countText);
         }
         catch (Exception e)
         {
             if (!IsCurrent(version))
                 return;
 
-            ClearFriends();
-            SetText(FriendCount_Text, "-");
-
             Debug.LogError("[Friends] Load failed: " + e.Message);
 
-            await RefreshLayoutAsync(version);
+            // Keep old UI if API fails.
         }
     }
 
@@ -238,7 +311,7 @@ public class FriendTableScreenScript : MonoBehaviour
             if (!IsCurrent(version) || !IsSameSession(sessionId))
                 return;
 
-            var ids = new HashSet<string>();
+            var receivedIds = new HashSet<string>();
 
             if (response.Tables != null)
             {
@@ -246,34 +319,94 @@ public class FriendTableScreenScript : MonoBehaviour
                 {
                     if (data == null ||
                         string.IsNullOrWhiteSpace(data.Id) ||
-                        !ids.Add(data.Id))
+                        !receivedIds.Add(data.Id))
                         continue;
 
+                    // Existing table found.
+                    if (friendTableRows.TryGetValue(data.Id, out global::FriendTablePrefab existing))
+                    {
+                        if (existing == null)
+                        {
+                            friendTableRows.Remove(data.Id);
+                        }
+                        else
+                        {
+                            var old = existing.Data;
+
+                            bool changed =
+                                old == null ||
+                                old.Name != data.Name ||
+                                old.HostUsername != data.HostUsername ||
+                                old.Variant != data.Variant ||
+                                old.SmallBlind != data.SmallBlind ||
+                                old.BigBlind != data.BigBlind ||
+                                old.CurrentPlayers != data.CurrentPlayers ||
+                                old.MaxPlayers != data.MaxPlayers ||
+                                old.Status != data.Status;
+
+                            if (changed)
+                            {
+                                existing.SetData(data, JoinTableOnTap);
+                                layoutDirty = true;
+                            }
+
+                            continue;
+                        }
+                    }
+
+                    // New table.
                     GameObject instance = Instantiate(
                         FriendTablePrefab,
                         FriendTable_Content);
 
-                    tables.Add(instance);
+                    var row = instance.GetComponent<global::FriendTablePrefab>();
 
-                    instance.GetComponent<global::FriendTablePrefab>()
-                        .SetData(data, JoinTableOnTap);
+                    if (row == null)
+                    {
+                        Destroy(instance);
+                        continue;
+                    }
 
+                    row.SetData(data, JoinTableOnTap);
                     instance.SetActive(true);
+
+                    tables.Add(instance);
+                    friendTableRows[data.Id] = row;
+
+                    layoutDirty = true;
                 }
             }
 
-            await RefreshLayoutAsync(version);
+            // Remove deleted tables.
+            var removeIds = new List<string>();
+
+            foreach (var pair in friendTableRows)
+            {
+                if (!receivedIds.Contains(pair.Key))
+                    removeIds.Add(pair.Key);
+            }
+
+            foreach (string id in removeIds)
+            {
+                if (friendTableRows.TryGetValue(id, out global::FriendTablePrefab row) &&
+                    row != null)
+                {
+                    tables.Remove(row.gameObject);
+                    Destroy(row.gameObject);
+                }
+
+                friendTableRows.Remove(id);
+                layoutDirty = true;
+            }
         }
         catch (Exception e)
         {
             if (!IsCurrent(version))
                 return;
 
-            ClearTables();
-
             Debug.LogError("[Friend Tables] Load failed: " + e.Message);
 
-            await RefreshLayoutAsync(version);
+            // Keep old UI if API fails.
         }
     }
 
@@ -325,8 +458,8 @@ public class FriendTableScreenScript : MonoBehaviour
             string sessionId = AuthManager.Instance.Session?.Id;
 
             var response = await AuthManager.Instance.GetMyLobbyTablesAsync();
+
             Debug.Log("[My Tables] Response null: " + (response == null));
-           
 
             if (!IsCurrent(version) || !IsSameSession(sessionId))
                 return;
@@ -336,11 +469,14 @@ public class FriendTableScreenScript : MonoBehaviour
                 Debug.LogError("[My Tables] Response is NULL");
                 return;
             }
+
             if (response.Items == null)
             {
                 Debug.LogError("[My Tables] Response.Data.Items is NULL");
                 return;
             }
+
+            var receivedIds = new HashSet<string>();
 
             foreach (var data in response.Items)
             {
@@ -350,31 +486,71 @@ public class FriendTableScreenScript : MonoBehaviour
                     continue;
                 }
 
-                Debug.Log("[My Tables] Creating Table: " + data.Name + " | ID: " + data.Id);
-
                 if (string.IsNullOrWhiteSpace(data.Id))
                 {
                     Debug.LogWarning("[My Tables] Table ID is empty, skipping");
                     continue;
                 }
 
-                GameObject instance = Instantiate(MyTablePrefab, MyTableContent, false);
+                if (!receivedIds.Add(data.Id))
+                    continue;
+
+                Debug.Log("[My Tables] Checking Table: " + data.Name + " | ID: " + data.Id);
+
+                // Existing table found.
+                if (myTableRows.TryGetValue(data.Id, out Mytableprefab existing))
+                {
+                    if (existing == null)
+                    {
+                        myTableRows.Remove(data.Id);
+                    }
+                    else
+                    {
+                        var old = existing.Data;
+
+                        bool changed =
+                            old == null ||
+                            old.Name != data.Name ||
+                            old.ShareCode != data.ShareCode ||
+                            old.Variant != data.Variant ||
+                            old.CurrentPlayers != data.CurrentPlayers ||
+                            old.MaxPlayers != data.MaxPlayers ||
+                            old.SmallBlind != data.SmallBlind ||
+                            old.BigBlind != data.BigBlind;
+
+                        if (changed)
+                        {
+                            existing.SetData(
+                                data,
+                                JoinMyTableOnTap,
+                                DeleteMyTableOnTap
+                            );
+
+                            layoutDirty = true;
+
+                            Debug.Log("[My Tables] Updated: " + data.Name);
+                        }
+
+                        continue;
+                    }
+                }
+
+                // New table.
+                GameObject instance = Instantiate(
+                    MyTablePrefab,
+                    MyTableContent,
+                    false);
 
                 instance.name = "MyTable_" + data.Name;
-                instance.SetActive(true);
-
-                Debug.Log("[My Tables] Instantiated: " + instance.name);
 
                 var row = instance.GetComponentInChildren<Mytableprefab>(true);
 
                 if (row == null)
                 {
-                    Debug.LogError("[My Tables] Mytableprefab component not found on instantiated object!");
+                    Debug.LogError("[My Tables] Mytableprefab component not found!");
                     Destroy(instance);
                     continue;
                 }
-
-                myTables.Add(instance);
 
                 row.SetData(
                     data,
@@ -382,10 +558,38 @@ public class FriendTableScreenScript : MonoBehaviour
                     DeleteMyTableOnTap
                 );
 
-                Debug.Log("[My Tables] SetData completed: " + data.Name);
+                instance.SetActive(true);
+
+                myTables.Add(instance);
+                myTableRows[data.Id] = row;
+
+                layoutDirty = true;
+
+                Debug.Log("[My Tables] Created: " + data.Name);
             }
 
-            await RefreshLayoutAsync(version);
+            // Remove tables missing from the latest response.
+            var removeIds = new List<string>();
+
+            foreach (var pair in myTableRows)
+            {
+                if (!receivedIds.Contains(pair.Key))
+                    removeIds.Add(pair.Key);
+            }
+
+            foreach (string id in removeIds)
+            {
+                if (myTableRows.TryGetValue(id, out Mytableprefab row) && row != null)
+                {
+                    myTables.Remove(row.gameObject);
+                    Destroy(row.gameObject);
+                }
+
+                myTableRows.Remove(id);
+                layoutDirty = true;
+
+                Debug.Log("[My Tables] Removed: " + id);
+            }
 
             Debug.Log("[My Tables] Loading completed. Generated: " + myTables.Count);
         }
@@ -394,15 +598,16 @@ public class FriendTableScreenScript : MonoBehaviour
             if (!IsCurrent(version))
                 return;
 
-            ClearMyTables();
-
             Debug.LogError("[My Tables] Load failed: " + e);
 
-            await RefreshLayoutAsync(version);
+            // Keep old UI if API fails.
         }
     }
 
-    // My Table Join Button
+    // --------------------------------------------------
+    // MY TABLE JOIN
+    // --------------------------------------------------
+
     private void JoinMyTableOnTap(string tableId)
     {
         if (string.IsNullOrWhiteSpace(tableId))
@@ -420,26 +625,22 @@ public class FriendTableScreenScript : MonoBehaviour
 
             int buyInAmount = 0;
 
-            // Fetch table details
             TableData tableData =
                 await AuthManager.Instance.GetTableDetailAsync(tableId);
 
             if (tableData == null)
                 return;
 
-            // Use table minimum buy-in
             buyInAmount = tableData.MinBuyIn;
 
             if (buyInAmount <= 0)
                 throw new Exception("Invalid table buy-in amount.");
 
-            // Join table / rejoin existing seat
             await AuthManager.Instance.BuyInAndJoinAsync(
                 tableId,
                 buyInAmount
             );
 
-            // Enter from lobby
             TableContext.EnterFromLobby(tableId, tableData);
 
             ClubPoker.Game.TableJoinHandler.Instance.JoinTable(tableId);
@@ -450,7 +651,10 @@ public class FriendTableScreenScript : MonoBehaviour
         }
     }
 
-    // My Table Delete Button
+    // --------------------------------------------------
+    // MY TABLE DELETE
+    // --------------------------------------------------
+
     private void DeleteMyTableOnTap(string tableId)
     {
         if (string.IsNullOrWhiteSpace(tableId))
@@ -473,15 +677,14 @@ public class FriendTableScreenScript : MonoBehaviour
             if (AuthManager.Instance == null)
                 throw new InvalidOperationException("AuthManager is not ready.");
 
-            // DELETE /api/lobby/tables/{tableId}
-            var response = await AuthManager.Instance.DeleteMyLobbyTableAsync(tableId);
+            var response =
+                await AuthManager.Instance.DeleteMyLobbyTableAsync(tableId);
 
             if (this == null || !IsSameSession(sessionId))
                 return;
 
             if (response != null)
             {
-                // Refresh My Tables after successful deletion
                 if (isActiveAndEnabled)
                     Reload();
             }
@@ -583,21 +786,25 @@ public class FriendTableScreenScript : MonoBehaviour
     {
         try
         {
+            if (AuthManager.Instance == null)
+                throw new InvalidOperationException("AuthManager is not ready.");
+
             int buyInAmount = data.MinBuyIn;
 
             TableData tableData =
                 await AuthManager.Instance.GetTableDetailAsync(data.Id);
 
+            if (tableData == null)
+                throw new Exception("Table details not found.");
+
             if (buyInAmount <= 0)
                 buyInAmount = tableData.MinBuyIn;
 
-            // Already seated (G016) counts as success — rejoin that seat.
             await AuthManager.Instance.BuyInAndJoinAsync(
                 data.Id,
                 buyInAmount
             );
 
-            // Friend table host — created from main menu, so lobby origin.
             TableContext.EnterFromLobby(data.Id, tableData);
 
             ClubPoker.Game.TableJoinHandler.Instance.JoinTable(data.Id);
@@ -655,6 +862,8 @@ public class FriendTableScreenScript : MonoBehaviour
         Rebuild(MyTableContent);
 
         Canvas.ForceUpdateCanvases();
+
+        layoutDirty = false;
     }
 
     private static void Rebuild(Transform content)
@@ -697,6 +906,7 @@ public class FriendTableScreenScript : MonoBehaviour
         }
 
         friends.Clear();
+        friendRows.Clear();
     }
 
     private void ClearTables()
@@ -711,6 +921,7 @@ public class FriendTableScreenScript : MonoBehaviour
         }
 
         tables.Clear();
+        friendTableRows.Clear();
     }
 
     private void ClearMyTables()
@@ -725,6 +936,7 @@ public class FriendTableScreenScript : MonoBehaviour
         }
 
         myTables.Clear();
+        myTableRows.Clear();
     }
 
     // --------------------------------------------------
@@ -738,6 +950,14 @@ public class FriendTableScreenScript : MonoBehaviour
 
         target.supportRichText = false;
         target.text = value;
+    }
+
+    private static void SetTextIfChanged(Text target, string value)
+    {
+        if (target == null || target.text == value)
+            return;
+
+        SetText(target, value);
     }
 
     private static void SetMessage(Text target, string value)

@@ -78,6 +78,8 @@ namespace ClubPoker.Game
         private AndroidJavaObject keyboardVisibleFrame;
 #endif
 
+
+
         public GameObject ChatScreen;
         private void Awake()
         {
@@ -201,9 +203,7 @@ namespace ClubPoker.Game
                 MantionCloseButton.onClick.RemoveListener(MantionCloseButtonOnTap);
             if (ClearChatButton != null)
                 ClearChatButton.onClick.RemoveListener(ClearChatButtonOnTap);
-#if UNITY_ANDROID && !UNITY_EDITOR
-            ReleaseKeyboardObjects();
-#endif
+
             if (Instance == this) Instance = null;
         }
 
@@ -787,8 +787,7 @@ namespace ClubPoker.Game
             popupLayoutCached = true;
         }
 
-        // Resize the popup from the bottom so its top remains in place.
-        // keyboardTopScreenY is a screen-space Y coordinate.
+      
         private void MovePopup(float keyboardTopScreenY)
         {
             CachePopupLayout();
@@ -799,11 +798,10 @@ namespace ClubPoker.Game
                 return;
 
             Canvas canvas = Chatpopup.GetComponentInParent<Canvas>();
-            Canvas rootCanvas = canvas != null ? canvas.rootCanvas : null;
 
-            Camera camera = rootCanvas != null &&
-                            rootCanvas.renderMode != RenderMode.ScreenSpaceOverlay
-                ? rootCanvas.worldCamera
+            Camera camera = canvas != null &&
+                            canvas.rootCanvas.renderMode != RenderMode.ScreenSpaceOverlay
+                ? canvas.rootCanvas.worldCamera
                 : null;
 
             Vector2 screenPoint = new Vector2(
@@ -812,66 +810,144 @@ namespace ClubPoker.Game
             );
 
             if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
-                    parent, screenPoint, camera, out Vector2 keyboardTop))
+                parent,
+                screenPoint,
+                camera,
+                out Vector2 keyboardLocalPoint))
                 return;
 
-            // Keep the original top edge and move only the bottom edge
-            // to just above the keyboard.
             float anchorBottom =
-                parent.rect.yMin + parent.rect.height * Chatpopup.anchorMin.y;
+                parent.rect.yMin +
+                parent.rect.height * Chatpopup.anchorMin.y;
 
-            float anchorTop =
-                parent.rect.yMin + parent.rect.height * Chatpopup.anchorMax.y;
+            const float keyboardGap = 4f;
 
-            float originalTop = anchorTop - defaultTop;
-            const float keyboardGap = 8f;
-            const float minimumPopupHeight = 120f;
+            float targetBottom = keyboardLocalPoint.y + keyboardGap;
 
-            float desiredBottom = keyboardTop.y + keyboardGap;
-            desiredBottom = Mathf.Min(desiredBottom, originalTop - minimumPopupHeight);
+            Vector2 targetMin = defaultOffsetMin;
+            targetMin.y = targetBottom - anchorBottom;
 
-            // Do not move the popup below its original bottom position.
-            float originalBottom = anchorBottom + defaultBottom;
-            desiredBottom = Mathf.Max(desiredBottom, originalBottom);
-
-            Vector2 min = defaultOffsetMin;
-            min.y = desiredBottom - anchorBottom;
-
-            Vector2 max = defaultOffsetMax;
-
-            if ((Chatpopup.offsetMin - min).sqrMagnitude < 0.01f &&
-                (Chatpopup.offsetMax - max).sqrMagnitude < 0.01f)
+            if (Mathf.Abs(Chatpopup.offsetMin.y - targetMin.y) < 4f)
                 return;
 
-            Chatpopup.offsetMin = min;
-            Chatpopup.offsetMax = max;
+            Chatpopup.offsetMin = targetMin;
+            Chatpopup.offsetMax = defaultOffsetMax;
+
             popupLayoutAdjusted = true;
 
-            RefreshPopupLayout();
         }
 
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+private void SetAndroidKeyboardResize()
+{
+    try
+    {
+        using (AndroidJavaClass unityPlayer =
+               new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+        using (AndroidJavaObject activity =
+               unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
+        using (AndroidJavaObject window =
+               activity.Call<AndroidJavaObject>("getWindow"))
+        {
+            const int SOFT_INPUT_STATE_ALWAYS_HIDDEN = 3;
+            const int SOFT_INPUT_ADJUST_NOTHING = 48;
+
+            window.Call(
+                "setSoftInputMode",
+                SOFT_INPUT_STATE_ALWAYS_HIDDEN | SOFT_INPUT_ADJUST_NOTHING
+            );
+        }
+
+        Debug.Log("[Chat] Android ADJUST_NOTHING enabled");
+    }
+    catch (Exception e)
+    {
+        Debug.LogError("[Chat] Keyboard setup failed: " + e.Message);
+    }
+}
+#endif
         private void Update()
         {
-            // Retained for existing ChatHandler lifecycle compatibility.
+            if (Input.touchCount <= 0)
+                return;
+
+            Touch touch = Input.GetTouch(0);
+
+            if (touch.phase != TouchPhase.Began)
+                return;
+
+            Debug.Log("[CHAT TOUCH] Position: " + touch.position);
+            Debug.Log("[CHAT TOUCH] Screen Height: " + Screen.height);
+            Debug.Log("[CHAT TOUCH] Safe Area: " + Screen.safeArea);
+            if (EventSystem.current == null)
+            {
+                Debug.LogError("[CHAT TOUCH] EventSystem is NULL");
+                return;
+            }
+
+            PointerEventData pointerData =
+                new PointerEventData(EventSystem.current);
+
+            pointerData.position = touch.position;
+
+            List<RaycastResult> results = new List<RaycastResult>();
+
+            EventSystem.current.RaycastAll(pointerData, results);
+
+            if (results.Count == 0)
+            {
+                Debug.LogWarning("[CHAT TOUCH] No UI object detected!");
+                return;
+            }
+
+            foreach (RaycastResult result in results)
+            {
+                Debug.Log("[CHAT TOUCH] UI Hit: " +
+                          result.gameObject.name);
+            }
         }
+
+        private int lastLoggedKeyboardTop = -1;
 
         private void LateUpdate()
         {
 #if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
-          if (Chatpopup == null ||
+
+    if (Chatpopup == null ||
         ChatScreen == null ||
         !ChatScreen.activeInHierarchy)
     {
         ResetPopup();
+        lastLoggedKeyboardTop = -1;
         return;
     }
 
     float keyboardTop = GetKeyboardTopScreenY();
 
     if (keyboardTop > 0f)
+    {
+        int currentKeyboardTop = Mathf.RoundToInt(keyboardTop);
+
+     
+        if (lastLoggedKeyboardTop != currentKeyboardTop)
+        {
+            lastLoggedKeyboardTop = currentKeyboardTop;
+
+            Debug.Log(
+                $"[Chat Keyboard] Screen: {Screen.height}, " +
+                $"KeyboardTop: {currentKeyboardTop}"
+            );
+        }
+        Debug.Log("[CHAT DEBUG] Keyboard Top: " + keyboardTop);
         MovePopup(keyboardTop);
+    }
     else
+    {
         ResetPopup();
+        lastLoggedKeyboardTop = -1;
+    }
+
 #endif
         }
 
@@ -882,83 +958,74 @@ namespace ClubPoker.Game
     {
         if (keyboardDecorView == null)
         {
-            using (var unityPlayer =
+            using (AndroidJavaClass unityPlayer =
                    new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
-            using (var activity =
+            using (AndroidJavaObject activity =
                    unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
-            using (var window = activity.Call<AndroidJavaObject>("getWindow"))
+            using (AndroidJavaObject window =
+                   activity.Call<AndroidJavaObject>("getWindow"))
             {
                 keyboardDecorView =
                     window.Call<AndroidJavaObject>("getDecorView");
             }
 
-            keyboardContentView =
-                keyboardDecorView.Call<AndroidJavaObject>(
-                    "findViewById", 16908290);
-
             keyboardVisibleFrame =
                 new AndroidJavaObject("android.graphics.Rect");
         }
 
-        if (keyboardContentView != null)
-        {
-            keyboardDecorView.Call(
-                "getWindowVisibleDisplayFrame", keyboardVisibleFrame);
+        if (keyboardDecorView == null)
+            return 0f;
 
-            int contentHeight =
-                keyboardContentView.Call<int>("getHeight");
+        int decorTop = GetAndroidViewScreenTop(keyboardDecorView);
+        int decorHeight = keyboardDecorView.Call<int>("getHeight");
 
-            int visibleBottom =
-                keyboardVisibleFrame.Get<int>("bottom");
+        if (decorHeight <= 0)
+            return 0f;
 
-            int contentTop =
-                GetAndroidViewScreenTop(keyboardContentView);
+        keyboardDecorView.Call(
+            "getWindowVisibleDisplayFrame",
+            keyboardVisibleFrame
+        );
 
-            if (contentHeight <= 0)
-                return 0f;
+        int visibleBottom = keyboardVisibleFrame.Get<int>("bottom");
 
-            float hiddenPixels = Mathf.Max(
-                0,
-                contentTop + contentHeight - visibleBottom
-            );
+        // Visible area height from screen top
+        int visibleHeight = visibleBottom - decorTop;
 
-            bool keyboardOpen =
-                TouchScreenKeyboard.visible ||
-                hiddenPixels > contentHeight * 0.15f;
+        float hiddenHeight = decorHeight - visibleHeight;
 
-            if (!keyboardOpen)
-                return 0f;
+        // Ignore small system-bar differences
+        if (hiddenHeight < decorHeight * 0.12f)
+            return 0f;
 
-            float overlap = Mathf.Clamp(
-                hiddenPixels * Screen.height / contentHeight,
-                0f,
-                Screen.height
-            );
+        // Convert Android physical pixels into Unity screen pixels
+        float scale = Screen.height / (float)decorHeight;
 
-            return Screen.height - overlap;
-        }
+        float keyboardTop = Screen.height - (visibleHeight * scale);
+
+        
+
+        return Mathf.Clamp(keyboardTop, 0f, Screen.height);
     }
     catch (Exception e)
     {
         if (!keyboardWarningLogged)
         {
             keyboardWarningLogged = true;
-            Debug.LogWarning(
-                "[Chat] Native keyboard measurement failed: " + e.Message);
+            Debug.LogWarning("[Chat] Keyboard detection failed: " + e.Message);
         }
 
         ReleaseKeyboardObjects();
+        return 0f;
     }
-
-    if (TouchScreenKeyboard.visible)
-        return TouchScreenKeyboard.area.yMax;
-
-    return 0f;
 
 #elif UNITY_IOS && !UNITY_EDITOR
 
-    if (TouchScreenKeyboard.visible)
+    if (TouchScreenKeyboard.visible &&
+        TouchScreenKeyboard.area.height > 0)
+    {
         return TouchScreenKeyboard.area.yMax;
+    }
 
     return 0f;
 
@@ -1004,29 +1071,30 @@ namespace ClubPoker.Game
 
         private void ResetPopup()
         {
-            if (!popupLayoutCached || Chatpopup == null || !popupLayoutAdjusted)
+            if (!popupLayoutCached ||
+                Chatpopup == null ||
+                !popupLayoutAdjusted)
                 return;
 
             Chatpopup.offsetMin = defaultOffsetMin;
             Chatpopup.offsetMax = defaultOffsetMax;
+
             popupLayoutAdjusted = false;
+
+         
             RefreshPopupLayout();
         }
 
         private void RefreshPopupLayout()
         {
-            if (Chatpopup == null || !Chatpopup.gameObject.activeInHierarchy)
+            if (Chatpopup == null ||
+                !Chatpopup.gameObject.activeInHierarchy)
                 return;
 
             Canvas.ForceUpdateCanvases();
-            LayoutRebuilder.ForceRebuildLayoutImmediate(Chatpopup);
-            Canvas.ForceUpdateCanvases();
 
             if (ChatScrollRect != null)
-            {
                 ChatScrollRect.StopMovement();
-                ChatScrollRect.verticalNormalizedPosition = 0f;
-            }
         }
 
 
@@ -1038,18 +1106,14 @@ namespace ClubPoker.Game
             if (string.IsNullOrWhiteSpace(message))
                 return;
 
-            // Previous timer stop karein
             if (opponentChatCoroutine != null)
             {
                 StopCoroutine(opponentChatCoroutine);
                 opponentChatCoroutine = null;
             }
-
-            // Message display karein
             Chattext.text = message;
             ChatBG.gameObject.SetActive(true);
 
-            // 2 seconds baad hide karein
             opponentChatCoroutine = StartCoroutine(HideOpponentChatAfterDelay());
         }
 

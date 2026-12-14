@@ -77,7 +77,7 @@ MonoBehaviour:
   m_FillClockwise: 1
   m_FillOrigin: 0
   m_UseSpriteMesh: 0
-  m_PixelsPerUnitMultiplier: 0.81
+  m_PixelsPerUnitMultiplier: 0.9
 --- !u!114 &612782803415468547
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -136,6 +136,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   VariantButton: {fileID: 612782803415468547}
   VariantText: {fileID: 7491924828090525505}
+  SelectButtonSprite: {fileID: 21300000, guid: 77f1fb74891e1c74cadd335696881763, type: 3}
+  UnSelectButtonSprite: {fileID: 21300000, guid: 34cdd81e46397aa428939f07e2bc4e6f, type: 3}
+  TickMark: {fileID: 0}
 --- !u!1 &8223301048562440430
 GameObject:
   m_ObjectHideFlags: 0

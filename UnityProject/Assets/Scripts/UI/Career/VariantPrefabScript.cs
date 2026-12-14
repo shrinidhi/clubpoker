@@ -1,3 +1,4 @@
+
 using System;
 using UnityEngine;
 using UnityEngine.UI;
@@ -7,10 +8,17 @@ public class VariantPrefabScript : MonoBehaviour
     public Button VariantButton;
     public Text VariantText;
 
+    public Sprite SelectButtonSprite;
+    public Sprite UnSelectButtonSprite;
+
     private string variantValue;
     private Action<string, string> selectCallback;
+    public string VariantValue => variantValue;
 
-    public void SetData(string displayName, string value, Action<string, string> callback)
+    public void SetData(
+        string displayName,
+        string value,
+        Action<string, string> callback)
     {
         variantValue = value;
         selectCallback = callback;
@@ -20,9 +28,26 @@ public class VariantPrefabScript : MonoBehaviour
 
         if (VariantButton != null)
         {
-            VariantButton.onClick.RemoveAllListeners();
+            VariantButton.onClick.RemoveListener(OnVariantButtonTap);
             VariantButton.onClick.AddListener(OnVariantButtonTap);
         }
+
+        SetSelected(false);
+    }
+
+    public void SetSelected(bool selected)
+    {
+      VariantButton.image.sprite = UnSelectButtonSprite;
+        if (VariantButton == null)
+           return;
+
+        if (VariantButton.image != null)
+        {
+            VariantButton.image.sprite = selected
+                ? SelectButtonSprite
+                : UnSelectButtonSprite;
+        }
+        
     }
 
     public void SetInteractable(bool interactable)
@@ -50,6 +75,6 @@ public class VariantPrefabScript : MonoBehaviour
     private void OnDestroy()
     {
         if (VariantButton != null)
-            VariantButton.onClick.RemoveAllListeners();
+            VariantButton.onClick.RemoveListener(OnVariantButtonTap);
     }
 }
