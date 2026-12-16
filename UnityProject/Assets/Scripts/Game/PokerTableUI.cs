@@ -205,6 +205,11 @@ namespace ClubPoker.Game
 
         private void Start()
         {
+            // A new visit: a stack from an earlier one isn't an amount to buy in
+            // with unasked.
+            if (TableJoinHandler.Instance != null)
+                TableJoinHandler.Instance.ForgetSeatStack();
+
             // Reflect current role on entry (Watch & Wait sets it before this scene loads).
             if (TableJoinHandler.Instance != null)
                 SetSpectatorMode(TableJoinHandler.Instance.IsSpectator);
@@ -1216,6 +1221,10 @@ namespace ClubPoker.Game
         /// that instead of the plain take-seat flow.</summary>
         public static event System.Action ClubBuyInRequested;
 
+        /// <summary>Open the club buy-in without a "+" tap: the table being watched
+        /// closed and the seat has to be bought at a fresh one.</summary>
+        public static void RequestClubBuyIn() => ClubBuyInRequested?.Invoke();
+
         /// <summary>
         /// A club table nobody has started: draw its empty seats from the row's size
         /// (there's no state_update to draw them from) so the "+" is there to buy in
@@ -1231,6 +1240,16 @@ namespace ClubPoker.Game
             if (currentSlots == null)
                 return false;
 
+            // A table that closed while we watched leaves its players, board and pot
+            // on screen, and no further state arrives to remove them.
+            ClearSeatPrefabs();
+            _lastRenderedMaxPlayers = -1;
+
+            if (CommunityCardsUI.Instance != null)
+                CommunityCardsUI.Instance.ClearBoard();
+
+            UpdateMainPot(0);
+
             BuildEmptySeats();
             SyncEmptySeats();
             SetWaitingForPlayers(true);
@@ -1242,6 +1261,11 @@ namespace ClubPoker.Game
             string tableId = SocketManager.Instance != null
                 ? SocketManager.Instance.CurrentTableId
                 : null;
+
+            // The join to a closed club table failed, so the socket has no table.
+            // Claim with the one on screen; the claim re-checks the club row.
+            if (string.IsNullOrEmpty(tableId) && TableContext.IsClub && ClubSeatFlow.Row == null)
+                tableId = TableContext.TableId;
 
             // No table behind this club row yet: the club buy-in creates it.
             if (string.IsNullOrEmpty(tableId) && TableContext.IsClub && ClubSeatFlow.Row != null)

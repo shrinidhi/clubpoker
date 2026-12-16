@@ -1,4 +1,5 @@
 using ClubPoker.Auth;
+using ClubPoker.Networking;
 using ClubPoker.Networking.Models;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
@@ -60,7 +61,12 @@ namespace ClubPoker.Game
         ///    seats; "+" opens the club buy-in, which creates and links the table.
         /// Only if neither can be shown does it go back.
         /// </summary>
-        public static void WatchWithoutSeat()
+        public static void WatchWithoutSeat() => WatchWithoutSeat(pollForStart: true);
+
+        /// <param name="pollForStart">Keep re-reading an unstarted row until someone
+        /// starts it. Off after a table closed under us: the switch to the row's next
+        /// table then happens on "+".</param>
+        private static void WatchWithoutSeat(bool pollForStart)
         {
             TableContext.EndClubBuyIn();
 
@@ -82,7 +88,8 @@ namespace ClubPoker.Game
                 if (PokerTableUI.Instance.ShowEmptyTableForBuyIn(Row.MaxSeats))
                 {
                     Debug.Log("[ClubSeatFlow] No seat — showing the unstarted table");
-                    WatchForStartAsync(Row).Forget();
+                    if (pollForStart)
+                        WatchForStartAsync(Row).Forget();
                     return;
                 }
 
@@ -183,6 +190,14 @@ namespace ClubPoker.Game
             // confirm can still double-create.
             string linkedId = await FetchLinkedTableIdAsync(row);
 
+            // Still linked to the table we were told is closed: clear it, or the
+            // link for the new table loses to a dead one.
+            if (!string.IsNullOrEmpty(linkedId) && linkedId == _closedTableId)
+            {
+                await AuthManager.Instance.UnlinkClubTableAsync(linkedId, row.ClubId, row.Id);
+                linkedId = null;
+            }
+
             if (!string.IsNullOrEmpty(linkedId))
             {
                 row.TableId = linkedId;
@@ -239,28 +254,162 @@ namespace ClubPoker.Game
         /// </summary>
         private static async UniTask<string> FetchLinkedTableIdAsync(ClubTableData row)
         {
-            if (string.IsNullOrEmpty(row.ClubId) || string.IsNullOrEmpty(row.Id))
+            ClubTableData fresh = await FetchRowAsync(row.ClubId, row.Id);
+            return fresh?.TableId;
+        }
+
+        /// <summary>The club row as the server has it now. Null when it couldn't be
+        /// read or no longer exists.</summary>
+        private static async UniTask<ClubTableData> FetchRowAsync(string clubId, string rowId)
+        {
+            if (string.IsNullOrEmpty(clubId) || string.IsNullOrEmpty(rowId))
                 return null;
 
             try
             {
-                var rows = await AuthManager.Instance.GetClubTablesAsync(row.ClubId);
+                var rows = await AuthManager.Instance.GetClubTablesAsync(clubId);
 
                 if (rows == null)
                     return null;
 
                 foreach (var r in rows)
                 {
-                    if (r != null && r.Id == row.Id)
-                        return r.TableId;
+                    if (r != null && r.Id == rowId)
+                        return r;
                 }
             }
             catch (System.Exception e)
             {
-                Debug.LogWarning($"[ClubSeatFlow] Re-check before create failed: {e.Message}");
+                Debug.LogWarning($"[ClubSeatFlow] Club row read failed: {e.Message}");
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// "+" while watching a club table: is the club row still on this table? The
+        /// last seated player leaving closes it, and nothing tells the people still
+        /// watching. Buying in here would then only fail.
+        ///
+        /// True when the row had moved on: the screen now follows the row and the
+        /// club buy-in is open, so the caller must not claim the old table. False
+        /// when the table is still the row's, or the row couldn't be read.
+        /// </summary>
+        public static async UniTask<bool> FollowRowIfMovedAsync(string tableId)
+        {
+            if (!TableContext.IsClub)
+                return false;
+
+            ClubTableData row = await FetchRowAsync(
+                TableContext.ClubId, TableContext.Info?.ClubTableRowId);
+
+            if (row == null || row.TableId == tableId || !StillWatching(row))
+                return false;
+
+            return RestartFromRow(row, tableId);
+        }
+
+        /// <summary>
+        /// The server refused the seat because the table is closed, but the club row
+        /// may still point at it (the table closes a moment before the row is
+        /// cleared, and a failed unlink leaves it for good). Clear that link, then
+        /// offer the buy-in for a fresh table.
+        ///
+        /// False when it couldn't be recovered; the caller shows the error.
+        /// </summary>
+        public static async UniTask<bool> RecoverFromClosedTableAsync(string tableId)
+        {
+            if (!TableContext.IsClub)
+                return false;
+
+            ClubTableData row = await FetchRowAsync(
+                TableContext.ClubId, TableContext.Info?.ClubTableRowId);
+
+            if (row == null)
+                return false;
+
+            if (row.TableId == tableId)
+            {
+                try
+                {
+                    await AuthManager.Instance.UnlinkClubTableAsync(tableId, row.ClubId, row.Id);
+                }
+                catch (System.Exception e)
+                {
+                    // Still linked: a fresh buy-in would only find the dead table again.
+                    Debug.LogWarning($"[ClubSeatFlow] Clearing closed table failed: {e.Message}");
+                    return false;
+                }
+
+                row.TableId = null;
+            }
+
+            return StillWatching(row) && RestartFromRow(row, tableId);
+        }
+
+        // Last table the server told us is closed.
+        private static string _closedTableId;
+
+        /// <summary>
+        /// The server closed the table we're watching (everyone seated left). Leave
+        /// it and show the row as it is now; "+" opens the club buy-in. If the row
+        /// can't be read the screen stays as it was, and "+" re-checks it.
+        /// </summary>
+        public static async UniTaskVoid OnWatchedTableClosedAsync(string tableId)
+        {
+            _closedTableId = tableId;
+
+            ClubTableData row = await FetchRowAsync(
+                TableContext.ClubId, TableContext.Info?.ClubTableRowId);
+
+            // "+" may have moved us on while the row was being read.
+            if (row == null || !StillWatching(row) || TableContext.TableId != tableId)
+                return;
+
+            // The table closes a moment before the row is cleared.
+            if (row.TableId == tableId)
+                row.TableId = null;
+
+            RestartFromRow(row, tableId, openBuyIn: false);
+        }
+
+        // The reads above take a moment; the player may have left or switched table.
+        private static bool StillWatching(ClubTableData row) =>
+            PokerTableUI.Instance != null &&
+            TableJoinHandler.Instance != null &&
+            TableJoinHandler.Instance.IsSpectator &&
+            TableContext.IsClub &&
+            TableContext.Info?.ClubTableRowId == row.Id;
+
+        /// <summary>Drop the closed table and stand where the row is now: watching
+        /// its new table, or at an unstarted one. Then open the club buy-in, when
+        /// the player asked for a seat.</summary>
+        private static bool RestartFromRow(ClubTableData row, string closedTableId,
+                                           bool openBuyIn = true)
+        {
+            Debug.Log($"[ClubSeatFlow] {closedTableId} is closed — row is now on " +
+                      (string.IsNullOrEmpty(row.TableId) ? "no table" : row.TableId));
+
+            Row = row;
+            _pendingLinkTableId = null;
+            TableContext.EnterFromClub(row, row.TableId, TableContext.BackScene);
+
+            // Leaving the screen from here must not act on the closed table.
+            if (SocketManager.Instance != null)
+                SocketManager.Instance.ClearCurrentTable();
+
+            if (GameStateManager.Instance != null)
+                GameStateManager.Instance.Clear();
+
+            WatchWithoutSeat(pollForStart: false);
+
+            // No seat asked for, or nothing to show for this row and we've been
+            // sent back to the club.
+            if (!openBuyIn || Row == null)
+                return true;
+
+            PokerTableUI.RequestClubBuyIn();
+            return true;
         }
 
         /// <summary>

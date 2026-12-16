@@ -73,6 +73,7 @@ namespace ClubPoker.Game
         private const string EVENT_LEAVE_NEXT_BB = "player:leave_next_bb";
         private const string EVENT_LEAVE_NEXT_BB_ACK = "table:leave_next_bb_ack";
         private const string EVENT_MOVED_TO_SPECTATOR = "game:moved_to_spectator";
+        private const string EVENT_TABLE_CLOSED = "table:closed";
 
         private const string EVENT_JACKPOT_TRIGGERED = "jackpot:triggered";
         private const string EVENT_MANUAL_TOP_UP = "table:manual_top_up";
@@ -201,6 +202,7 @@ namespace ClubPoker.Game
                 SocketManager.Instance.Off(EVENT_LEAVE_NEXT_BB_ACK);
                 SocketManager.Instance.Off(EVENT_BUYIN_RESOLVED);
                 SocketManager.Instance.Off(EVENT_MOVED_TO_SPECTATOR);
+                SocketManager.Instance.Off(EVENT_TABLE_CLOSED);
                 SocketManager.Instance.Off(EVENT_STRADDLE_ACK);
                 SocketManager.Instance.Off(EVENT_JACKPOT_TRIGGERED);
                 SocketManager.Instance.Off(EVENT_MANUAL_TOP_UP);
@@ -734,6 +736,14 @@ namespace ClubPoker.Game
                 Debug.LogError("[StandUp] /leave failed: " + e.Message);
             }
 
+            // We were the last one seated, and the server has already closed it.
+            if (_closedTableId == tableId && TableContext.IsClub && TableContext.TableId == tableId)
+            {
+                IsSpectator = true;
+                LeaveClosedTable(tableId);
+                return;
+            }
+
             if (worthSpectating)
             {
                 // Close the player socket so the re-join handshakes fresh as an observer
@@ -768,6 +778,61 @@ namespace ClubPoker.Game
             }
         }
 
+        // Last table the server told us is closed.
+        private string _closedTableId;
+
+        /// <summary>
+        /// table:closed {tableId, reason, message, chipsReturned}: the table is gone,
+        /// e.g. club_table_emptied when the last seated player left. Someone still
+        /// watching it would otherwise sit at a dead table.
+        ///
+        /// Club tables only: the club row outlives the table, so there is somewhere
+        /// to stay. While still seated it's our own stand-up closing it, and
+        /// ExecuteStandUp picks it up once /leave is done.
+        /// </summary>
+        private void OnTableClosedReceived(string json)
+        {
+            try
+            {
+                string tableId = Newtonsoft.Json.Linq.JObject.Parse(json)["tableId"]?.ToString();
+
+                if (string.IsNullOrEmpty(tableId))
+                    return;
+
+                _closedTableId = tableId;
+
+                if (!TableContext.IsClub || TableContext.TableId != tableId || !IsSpectator ||
+                    PokerTableUI.Instance == null)
+                    return;
+
+                LeaveClosedTable(tableId);
+            }
+            catch (Exception e)
+            {
+                Debug.LogError($"[TableClosed] parse failed: {e.Message}");
+            }
+        }
+
+        private void LeaveClosedTable(string tableId)
+        {
+            // A join still waiting on this table would only time out with an error.
+            if (_pendingTableId == tableId)
+            {
+                StopTimeoutCoroutine();
+                _waitingForConfirmation = false;
+                _pendingTableId = null;
+                _convertingInPlace = false;
+            }
+
+            if (PokerTableUI.Instance != null)
+            {
+                PokerTableUI.Instance.SetSpectatorMode(true);
+                PokerTableUI.Instance.HideAllThinkingAndTimers();
+            }
+
+            ClubSeatFlow.OnWatchedTableClosedAsync(tableId).Forget();
+        }
+
         private int CountOtherPlayers()
         {
             if (GameStateManager.Instance == null || GameStateManager.Instance.Players == null)
@@ -791,6 +856,25 @@ namespace ClubPoker.Game
         /// </summary>
         public int LastSeatStack { get; private set; }
 
+        // The table LastSeatStack belongs to. This singleton outlives the table
+        // screen, so without it the stack was reused at any table sat at later.
+        private string _lastSeatTableId;
+
+        /// <summary>The stack we last had at <paramref name="tableId"/> during this
+        /// visit. 0 for a table we haven't sat at: ask for an amount there.</summary>
+        public int LastSeatStackAt(string tableId) =>
+            !string.IsNullOrEmpty(tableId) && tableId == _lastSeatTableId ? LastSeatStack : 0;
+
+        /// <summary>The table screen was opened: a new visit, so "+" asks for the
+        /// amount. Cleared here rather than on leaving, because after Back the kept
+        /// seat's state_updates still arrive and would set it again. A seat we
+        /// still hold is read back from the next state_update.</summary>
+        public void ForgetSeatStack()
+        {
+            LastSeatStack = 0;
+            _lastSeatTableId = null;
+        }
+
         private void RememberMySeatStack(GameStateUpdatePayload state)
         {
             if (IsSpectator || state?.Players == null)
@@ -805,6 +889,7 @@ namespace ClubPoker.Game
                 if (player.Id == myId && player.Chips > 0)
                 {
                     LastSeatStack = player.Chips;
+                    _lastSeatTableId = state.TableId;
                     return;
                 }
             }
@@ -973,8 +1058,11 @@ namespace ClubPoker.Game
         /// socket join. It returns null to stay, or another table id to move to —
         /// the club flow uses it for CP-205, where our freshly created table lost
         /// the link race: leave it (refund) and seat at the winner instead.</summary>
+        /// <param name="toastIfClosed">False when the caller handles a closed table
+        /// itself, so the player isn't shown an error for something it recovers.</param>
         public async UniTask TakeSeatAsync(string tableId, int buyIn,
-                                           Func<UniTask<string>> confirmTable = null)
+                                           Func<UniTask<string>> confirmTable = null,
+                                           bool toastIfClosed = true)
         {
             if (string.IsNullOrEmpty(tableId))
                 return;
@@ -1065,9 +1153,10 @@ namespace ClubPoker.Game
             catch (Exception e)
             {
                 Debug.LogError("[TableJoinHandler] Seat conversion failed: " + e.Message);
-                Core.ToastEvents.Show(Auth.AuthManager.IsBuyInFailure(e)
-                    ? PlayerError.Text(e)
-                    : GameMessages.TakeSeatFailed(PlayerError.Text(e)));
+                if (toastIfClosed || !TakeSeatFlow.IsTableClosed(e))
+                    Core.ToastEvents.Show(Auth.AuthManager.IsBuyInFailure(e)
+                        ? PlayerError.Text(e)
+                        : GameMessages.TakeSeatFailed(PlayerError.Text(e)));
                 throw;
             }
 
@@ -1433,6 +1522,7 @@ namespace ClubPoker.Game
             SocketManager.Instance.On(EVENT_LEAVE_NEXT_BB_ACK, OnLeaveNextBBAckReceived);
             SocketManager.Instance.On(EVENT_BUYIN_RESOLVED, OnBuyInResolvedReceived);
             SocketManager.Instance.On(EVENT_MOVED_TO_SPECTATOR, OnMovedToSpectatorReceived);
+            SocketManager.Instance.On(EVENT_TABLE_CLOSED, OnTableClosedReceived);
             SocketManager.Instance.On(EVENT_STRADDLE_ACK, OnStraddleAckReceived);
             SocketManager.Instance.On(EVENT_JACKPOT_TRIGGERED, ForShownTable(OnJackpotTriggeredReceived));
             SocketManager.Instance.On(EVENT_MANUAL_TOP_UP, ForShownTable(OnManualTopUpReceived));

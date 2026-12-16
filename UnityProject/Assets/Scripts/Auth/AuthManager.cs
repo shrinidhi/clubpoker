@@ -1877,6 +1877,10 @@ namespace ClubPoker.Auth
                     Debug.LogWarning($"[AuthManager] /leave after failed join {tableId}: {leaveError.Message}");
                 }
 
+                // The buy-in was debited and handed back; show the real balance.
+                if (!string.IsNullOrEmpty(clubId))
+                    ClubWallet.RefreshAsync(clubId).Forget();
+
                 throw;
             }
 

@@ -70,6 +70,13 @@ namespace ClubPoker.Game
 
             try
             {
+                // Club table closed behind us (everyone seated left): the club
+                // buy-in takes over, at the row's current table or a fresh one.
+                // Before the hand check, because a closed table sends no more
+                // states and its last one could read "hand running" forever.
+                if (await ClubSeatFlow.FollowRowIfMovedAsync(tableId))
+                    return;
+
                 // A hand already running has no room for a new stack until it ends,
                 // and the server won't seat us — so this has to be checked before
                 // charging the buy-in.
@@ -111,11 +118,20 @@ namespace ClubPoker.Game
                 // One tap, no dialog: buy back in for the stack we left with. The
                 // player already chose that amount when they sat down, and being
                 // asked again on the way back is a question with an obvious answer.
-                int autoAmount = alwaysAsk ? 0 : AutoBuyInAmount(limits);
+                int autoAmount = alwaysAsk ? 0 : AutoBuyInAmount(tableId, limits);
 
                 if (autoAmount > 0)
                 {
-                    await ConfirmAsync(tableId, autoAmount);
+                    try
+                    {
+                        await ConfirmAsync(tableId, autoAmount);
+                    }
+                    catch (Exception e) when (IsTableClosed(e))
+                    {
+                        if (!await ClubSeatFlow.RecoverFromClosedTableAsync(tableId))
+                            throw;
+                    }
+
                     return;
                 }
 
@@ -143,7 +159,7 @@ namespace ClubPoker.Game
                     MaxBuyIn   = limits.Max,
                     SmallBlind = limits.SmallBlind,
                     BigBlind   = limits.BigBlind,
-                    OnConfirm  = amount => ConfirmAsync(tableId, amount)
+                    OnConfirm  = amount => ConfirmFromPopupAsync(tableId, amount)
                 });
             }
             catch (Exception e)
@@ -222,10 +238,10 @@ namespace ClubPoker.Game
         ///
         /// Zero when there is nothing to repeat, which means ask instead.
         /// </summary>
-        private static int AutoBuyInAmount(BuyInLimits limits)
+        private static int AutoBuyInAmount(string tableId, BuyInLimits limits)
         {
             int last = TableJoinHandler.Instance != null
-                ? TableJoinHandler.Instance.LastSeatStack
+                ? TableJoinHandler.Instance.LastSeatStackAt(tableId)
                 : 0;
 
             if (last <= 0)
@@ -271,7 +287,7 @@ namespace ClubPoker.Game
                 tableId,
                 limits.Min,
                 limits.Max,
-                amount => ConfirmAsync(tableId, amount),
+                amount => ConfirmFromPopupAsync(tableId, amount),
                 TableContext.ClubId);
 
             return true;
@@ -282,8 +298,34 @@ namespace ClubPoker.Game
             if (TableJoinHandler.Instance == null)
                 throw new Exception("Table join handler missing");
 
-            return TableJoinHandler.Instance.TakeSeatAsync(tableId, amount);
+            return TableJoinHandler.Instance.TakeSeatAsync(
+                tableId, amount, toastIfClosed: false);
         }
+
+        /// <summary>Confirm from the popup. If the table closed while it was open,
+        /// the popup is re-opened for a fresh table; the throw keeps it on screen
+        /// with the reason, and the next confirm seats the player there.</summary>
+        private static async UniTask ConfirmFromPopupAsync(string tableId, int amount)
+        {
+            try
+            {
+                await ConfirmAsync(tableId, amount);
+            }
+            catch (Exception e) when (IsTableClosed(e))
+            {
+                await ClubSeatFlow.RecoverFromClosedTableAsync(tableId);
+                throw;
+            }
+        }
+
+        /// <summary>The server refused the seat because the table is closed. The
+        /// text is checked too: recovering clears the club row's link, which must
+        /// not happen for any other refusal sharing the code.</summary>
+        public static bool IsTableClosed(Exception e) =>
+            e is ApiException api &&
+            api.Code == "G006" &&
+            api.Message != null &&
+            api.Message.IndexOf("closed", StringComparison.OrdinalIgnoreCase) >= 0;
 
         private static void SetInFlight(bool value)
         {
