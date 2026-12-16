@@ -46,11 +46,28 @@ public class AdminPosterCellScript : MonoBehaviour
     // "2026-07-21T13:04:..." → "2026/07/21 13:04". Null/blank expiry → "-".
     private static string FormatEndTime(string iso)
     {
-        if (string.IsNullOrEmpty(iso)) return "-";
-        return DateTime.TryParse(iso, CultureInfo.InvariantCulture,
-                   DateTimeStyles.AssumeUniversal, out DateTime dt)
-            ? dt.ToLocalTime().ToString("yyyy/MM/dd HH:mm", CultureInfo.InvariantCulture)
-            : iso;
+        if (string.IsNullOrEmpty(iso))
+            return "-";
+
+        if (DateTime.TryParse(
+            iso,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal,
+            out DateTime dt))
+        {
+            DateTime expiryTime = dt.ToLocalTime();
+
+            // Check expiry against current local date and time
+            if (expiryTime < DateTime.Now)
+                return "Expired";
+
+            return expiryTime.ToString(
+                "yyyy/MM/dd HH:mm",
+                CultureInfo.InvariantCulture
+            );
+        }
+
+        return iso;
     }
 
     private void OnDestroy()

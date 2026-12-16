@@ -61,6 +61,9 @@ public class FriendTableScreenScript : MonoBehaviour
     // True only when actual UI data has changed.
     private bool layoutDirty;
 
+    // Tracks whether Friend Tables layout was already refreshed for this reload.
+    private int friendTablesLayoutRefreshedVersion = -1;
+
     private void Awake()
     {
         if (CloseButton != null)
@@ -142,9 +145,12 @@ public class FriendTableScreenScript : MonoBehaviour
         if (!IsCurrent(version))
             return;
 
-        // Rebuild only if something actually changed.
+        // Rebuild remaining lists only if something actually changed.
+        // Friend Tables are refreshed as soon as their own API call completes.
         if (layoutDirty)
-            await RefreshLayoutAsync(version);
+            await RefreshLayoutAsync(
+                version,
+                friendTablesLayoutRefreshedVersion == version);
     }
 
     // --------------------------------------------------
@@ -285,6 +291,8 @@ public class FriendTableScreenScript : MonoBehaviour
 
     private async UniTask LoadTablesAsync(int version)
     {
+        bool tablesChanged = false;
+
         try
         {
             await UniTask.Yield();
@@ -348,6 +356,7 @@ public class FriendTableScreenScript : MonoBehaviour
                             {
                                 existing.SetData(data, JoinTableOnTap);
                                 layoutDirty = true;
+                                tablesChanged = true;
                             }
 
                             continue;
@@ -374,6 +383,7 @@ public class FriendTableScreenScript : MonoBehaviour
                     friendTableRows[data.Id] = row;
 
                     layoutDirty = true;
+                    tablesChanged = true;
                 }
             }
 
@@ -397,6 +407,17 @@ public class FriendTableScreenScript : MonoBehaviour
 
                 friendTableRows.Remove(id);
                 layoutDirty = true;
+                tablesChanged = true;
+            }
+
+            // Refresh Friend Tables as soon as their API response is processed.
+            // This does not wait for Friends or My Tables API calls to finish.
+            if (tablesChanged && IsCurrent(version))
+            {
+                await RefreshContentLayoutAsync(FriendTable_Content, version);
+
+                if (IsCurrent(version))
+                    friendTablesLayoutRefreshedVersion = version;
             }
         }
         catch (Exception e)
@@ -848,7 +869,24 @@ public class FriendTableScreenScript : MonoBehaviour
     // LAYOUT REFRESH
     // --------------------------------------------------
 
-    private async UniTask RefreshLayoutAsync(int version)
+    private async UniTask RefreshContentLayoutAsync(Transform content, int version)
+    {
+        await UniTask.NextFrame();
+
+        if (!IsCurrent(version))
+            return;
+
+        if (content == null || !content.gameObject.activeInHierarchy)
+            return;
+
+        Canvas.ForceUpdateCanvases();
+        Rebuild(content);
+        Canvas.ForceUpdateCanvases();
+    }
+
+    private async UniTask RefreshLayoutAsync(
+        int version,
+        bool skipFriendTables = false)
     {
         await UniTask.NextFrame();
 
@@ -858,7 +896,10 @@ public class FriendTableScreenScript : MonoBehaviour
         Canvas.ForceUpdateCanvases();
 
         Rebuild(Friend_Content);
-        Rebuild(FriendTable_Content);
+
+        if (!skipFriendTables)
+            Rebuild(FriendTable_Content);
+
         Rebuild(MyTableContent);
 
         Canvas.ForceUpdateCanvases();
