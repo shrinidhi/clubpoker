@@ -198,6 +198,8 @@
   "club.icon_updated": "Icona del club aggiornata",
   "club.id_mismatch": "L'ID del club non corrisponde",
   "club.informationpopup": "Alla chiusura, le fiches del premio torneranno alla cassa del club. Vuoi davvero chiudere la classifica?",
+  "trade.member_left": "Un membro selezionato ha lasciato il club",
+  "club.member_left": "Questo membro ha lasciato il club",
   "club.left": "Hai lasciato il club",
   "club.left_chips_recalled": "Hai lasciato il club. {amount} fiches recuperate.",
   "club.level_tip": "Gli agenti possono essere assegnati come sottoagenti dei super agenti, e i club possono gestire più agenti con la funzione Super Agente.\n\nNota:\n\nDopo aver assegnato un agente come sottoagente di un super agente, i suoi dati verranno sommati a quelli del super agente. Prima dell'assegnazione, controlla i dati del sottoagente per evitare doppi conteggi.",

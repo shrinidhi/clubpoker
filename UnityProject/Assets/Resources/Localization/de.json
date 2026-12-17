@@ -198,6 +198,8 @@
   "club.icon_updated": "Club-Symbol aktualisiert",
   "club.id_mismatch": "Club-ID stimmt nicht überein",
   "club.informationpopup": "Nach dem Schließen gehen die Preis-Chips an die Club-Kasse zurück. Bestenliste wirklich schließen?",
+  "trade.member_left": "Ein ausgewähltes Mitglied hat den Club verlassen",
+  "club.member_left": "Dieses Mitglied hat den Club verlassen",
   "club.left": "Club verlassen",
   "club.left_chips_recalled": "Club verlassen. {amount} Chips zurückgeholt.",
   "club.level_tip": "Agenten können Super-Agenten als Sub-Agenten zugeordnet werden, so kann ein Club über die Super-Agent-Funktion mehr Agenten verwalten.\n\nBitte beachten:\n\nNach der Zuordnung werden die Daten des Sub-Agenten fortlaufend zu denen des Super-Agenten addiert. Prüfe vor der Zuordnung die Daten des Sub-Agenten, um Doppelzählungen zu vermeiden.",

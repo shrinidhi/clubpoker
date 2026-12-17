@@ -268,6 +268,52 @@ public class TradeViewScript : MonoBehaviour
             agentsBlock.gameObject.SetActive(ShowAgentsChips);
     }
 
+    // Pool / members totals can change while this is open (a member quits and
+    // their chips return to the pool).
+    private void OnEnable()
+    {
+        ClubContext.OnPoolChipsChanged += RefreshStatsBar;
+        ClubSocketHandler.OnMemberLeft += OnMemberLeft;
+    }
+
+    private void OnDisable()
+    {
+        ClubContext.OnPoolChipsChanged -= RefreshStatsBar;
+        ClubSocketHandler.OnMemberLeft -= OnMemberLeft;
+    }
+
+    // A member quit while the list is open: take their row out, and drop them from
+    // the selection so Send Out / Claim Back can't target someone no longer here.
+    private void OnMemberLeft(ClubMemberLeftPayload payload)
+    {
+        if (payload == null || string.IsNullOrEmpty(payload.UserId) ||
+            !string.Equals(payload.ClubId, ClubContext.ClubId,
+                           System.StringComparison.OrdinalIgnoreCase))
+            return;
+
+        bool Left(ClubMember m) =>
+            string.Equals(m.Id, payload.UserId, System.StringComparison.OrdinalIgnoreCase);
+
+        if (_allMembers.RemoveAll(Left) == 0)
+            return;
+
+        _selectedMembers.RemoveAll(Left);
+
+        _memberTotal = Mathf.Max(0, _memberTotal - 1);
+        ShowMemberCount();
+
+        RenderMembers(ServerSideSearch ? null : Search_InputField.text);
+        SetBottomButtonsInteractable(_selectedMembers.Count > 0);
+    }
+
+    private int _memberTotal;
+
+    private void ShowMemberCount()
+    {
+        var placeholder = Search_InputField.placeholder.GetComponent<TextMeshProUGUI>();
+        if (placeholder != null) placeholder.text = Loc.Get("search_member_count", ("count", _memberTotal));
+    }
+
     public void Init()
     {
         RefreshStatsBar();
@@ -302,8 +348,8 @@ public class TradeViewScript : MonoBehaviour
                 _allMembers.Reverse();
             }
 
-            var placeholder = Search_InputField.placeholder.GetComponent<TextMeshProUGUI>();
-            if (placeholder != null) placeholder.text = Loc.Get("search_member_count", ("count", res.Total));
+            _memberTotal = res.Total;
+            ShowMemberCount();
 
             // Server-filtered results are rendered whole — filtering them again
             // locally would drop rows the server matched on a field we don't check.

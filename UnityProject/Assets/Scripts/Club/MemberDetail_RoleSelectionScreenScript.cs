@@ -140,8 +140,30 @@ public class MemberDetail_RoleSelectionScreenScript : MonoBehaviour
     }
 
 
+    private void OnDisable() => ClubSocketHandler.OnMemberLeft -= HandleMemberLeft;
+
+    // The member on show quit the club — nothing left to manage, so close.
+    private void HandleMemberLeft(ClubMemberLeftPayload payload)
+    {
+        if (payload == null || string.IsNullOrEmpty(userId) ||
+            !string.Equals(payload.ClubId, ClubId, System.StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(payload.UserId, userId, System.StringComparison.OrdinalIgnoreCase))
+            return;
+
+        if (ChangeRoleConfirmationScreen != null)
+            ChangeRoleConfirmationScreen.SetActive(false);
+
+        gameObject.SetActive(false);
+
+        if (InformationPrefabScript.Instance != null)
+            InformationPrefabScript.Instance.ShowMessage(Loc.Get("club.member_left"));
+    }
+
     private void OnEnable()
     {
+        ClubSocketHandler.OnMemberLeft -= HandleMemberLeft;
+        ClubSocketHandler.OnMemberLeft += HandleMemberLeft;
+
         ClubRole clubrole = ClubContext.ParseRole(ClubContext.SelectedClub.Role);
         if (clubrole == ClubRole.Agent)
         {

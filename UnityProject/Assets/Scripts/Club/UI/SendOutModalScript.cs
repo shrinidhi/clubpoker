@@ -37,13 +37,57 @@ public class SendOutModalScript : MonoBehaviour
         Amount_InputField.onValueChanged.AddListener(OnAmountChanged);
     }
 
+    private void OnEnable()
+    {
+        ClubContext.OnPoolChipsChanged += RefreshPool;
+        ClubSocketHandler.OnMemberLeft += OnMemberLeft;
+    }
+
+    private void OnDisable()
+    {
+        ClubContext.OnPoolChipsChanged -= RefreshPool;
+        ClubSocketHandler.OnMemberLeft -= OnMemberLeft;
+    }
+
+    // A member in this popup quit the club: take them out so the confirm can't
+    // target them. Nobody left → close; the Trade list behind has already updated.
+    private void OnMemberLeft(ClubMemberLeftPayload payload)
+    {
+        if (payload == null || string.IsNullOrEmpty(payload.UserId) ||
+            !string.Equals(payload.ClubId, ClubContext.ClubId,
+                           System.StringComparison.OrdinalIgnoreCase))
+            return;
+
+        int removed = _selectedMembers.RemoveAll(m =>
+            string.Equals(m.Id, payload.UserId, System.StringComparison.OrdinalIgnoreCase));
+
+        if (removed == 0)
+            return;
+
+        if (_selectedMembers.Count == 0)
+        {
+            gameObject.SetActive(false);
+            if (InformationPrefabScript.Instance != null)
+                InformationPrefabScript.Instance.ShowMessage(Loc.Get("trade.member_left"));
+            return;
+        }
+
+        MemberCount_Text.text = "x" + _selectedMembers.Count;
+        RefreshTotal();
+        PopulateMemberList();
+        ShowStatus(Loc.Get("trade.member_left"));
+    }
+
+    private void RefreshPool() => PoolChips_Text.text = ClubContext.PoolChips.ToString("N0");
+
     public void Show(List<ClubMember> members)
     {
-        _selectedMembers = members;
+        // Own copy: the Trade list edits its selection independently.
+        _selectedMembers = new List<ClubMember>(members);
         _amount = 0;
         Amount_InputField.text = "";
         PoolChips_Text.text = ClubContext.PoolChips.ToString("N0");
-        MemberCount_Text.text = "x" + members.Count;
+        MemberCount_Text.text = "x" + _selectedMembers.Count;
         if (Status_Text != null) Status_Text.gameObject.SetActive(false);
         RefreshTotal();
         PopulateMemberList();

@@ -198,6 +198,8 @@
   "club.icon_updated": "Club icon updated",
   "club.id_mismatch": "Club ID does not match",
   "club.informationpopup": "After closing, the prize chips will be returned to the club cashier. Are you sure to close the Leaderboard?",
+  "trade.member_left": "A selected member left the club",
+  "club.member_left": "This member left the club",
   "club.left": "Left the club",
   "club.left_chips_recalled": "Left the club. {amount} chips recalled.",
   "club.level_tip": "Agents can be assigned as sub-agents to the super agents, and clubs can manage more agents through Super Agent function.\n\nPlease note,\n\nAfter assigning an agent as a sub-agent to a super agent, the data of the sub-agent will be continuously counted and added to the data of the super agent. Before assigning the sub-agent to the super agent, please pay attention to the data of the sub-agent to avoid double counting.",

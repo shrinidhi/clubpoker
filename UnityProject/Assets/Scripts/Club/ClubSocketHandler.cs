@@ -14,6 +14,7 @@ public class ClubSocketHandler : MonoBehaviour
     public static event Action<ClubNewApplicationPayload> OnNewApplication;
     public static event Action<ClubMembershipApprovedPayload> OnMembershipApproved;
     public static event Action<ClubKickedPayload> OnKicked;
+    public static event Action<ClubMemberLeftPayload> OnMemberLeft;
     public static event Action<ClubTableUpdatedPayload> OnTableUpdated;
     public static event Action<ClubScrollMessagePayload> OnScrollMessage;
     public static event Action<ChipRequestReceivedEvent> OnChipRequestReceived;
@@ -30,6 +31,7 @@ public class ClubSocketHandler : MonoBehaviour
     private const string EVENT_NEW_APPLICATION = "club:new_application";
     private const string EVENT_MEMBERSHIP_APPROVED = "club:membership_approved";
     private const string EVENT_KICKED = "club:kicked";
+    private const string EVENT_MEMBER_LEFT = "club:member_left";
     private const string EVENT_TABLE_UPDATED = "club:table_updated";
     private const string EVENT_SCROLL_MESSAGE = "club:scroll_message";
     private const string EVENT_ROLE_CHANGE = "club:role_changed";
@@ -114,6 +116,7 @@ public class ClubSocketHandler : MonoBehaviour
             boundSocket.Off(EVENT_NEW_APPLICATION);
             boundSocket.Off(EVENT_MEMBERSHIP_APPROVED);
             boundSocket.Off(EVENT_KICKED);
+            boundSocket.Off(EVENT_MEMBER_LEFT);
             boundSocket.Off(EVENT_TABLE_UPDATED);
             boundSocket.Off(EVENT_MEMBER_ONLINE);
             boundSocket.Off(EVENT_SCROLL_MESSAGE);
@@ -329,6 +332,7 @@ public class ClubSocketHandler : MonoBehaviour
         SocketManager.Instance.Off(EVENT_NEW_APPLICATION);
         SocketManager.Instance.Off(EVENT_MEMBERSHIP_APPROVED);
         SocketManager.Instance.Off(EVENT_KICKED);
+        SocketManager.Instance.Off(EVENT_MEMBER_LEFT);
         SocketManager.Instance.Off(EVENT_TABLE_UPDATED);
         SocketManager.Instance.Off(EVENT_MEMBER_ONLINE);
         SocketManager.Instance.Off(EVENT_SCROLL_MESSAGE);
@@ -349,6 +353,7 @@ public class ClubSocketHandler : MonoBehaviour
         SocketManager.Instance.On(EVENT_NEW_APPLICATION, OnNewApplicationReceived);
         SocketManager.Instance.On(EVENT_MEMBERSHIP_APPROVED, OnMembershipApprovedReceived);
         SocketManager.Instance.On(EVENT_KICKED, OnKickedReceived);
+        SocketManager.Instance.On(EVENT_MEMBER_LEFT, OnMemberLeftReceived);
         SocketManager.Instance.On(EVENT_TABLE_UPDATED, OnTableUpdatedReceived);
         SocketManager.Instance.On(EVENT_SCROLL_MESSAGE, OnScrollMessageReceived);
         SocketManager.Instance.On(EVENT_ROLE_CHANGE, OnRoleChangedReceived);
@@ -474,6 +479,39 @@ public class ClubSocketHandler : MonoBehaviour
             Debug.LogError(
                 "[ClubSocket] membership_approved parse failed: " + e.Message
             );
+        }
+    }
+
+    private void OnMemberLeftReceived(string json)
+    {
+        Debug.Log("[ClubSocket] club:member_left => " + json);
+
+        try
+        {
+            ClubMemberLeftPayload payload =
+                JsonConvert.DeserializeObject<ClubMemberLeftPayload>(json);
+
+            if (payload == null)
+                return;
+
+            // The quitting member's chips are back in the pool. Only the club open
+            // on screen has its figures in ClubContext; any other club reads fresh
+            // numbers when it's opened.
+            if (!string.IsNullOrEmpty(payload.ClubId) &&
+                string.Equals(payload.ClubId, ClubContext.ClubId,
+                              StringComparison.OrdinalIgnoreCase))
+            {
+                ClubContext.UpdatePoolChips(
+                    payload.ChipPool,
+                    Math.Max(0, ClubContext.MembersChips - payload.ChipsRecalled),
+                    ClubContext.AgentsCredit);
+            }
+
+            OnMemberLeft?.Invoke(payload);
+        }
+        catch (Exception e)
+        {
+            Debug.LogError("[ClubSocket] member_left parse failed: " + e.Message);
         }
     }
 

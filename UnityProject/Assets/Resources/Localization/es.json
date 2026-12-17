@@ -198,6 +198,8 @@
   "club.icon_updated": "Icono del club actualizado",
   "club.id_mismatch": "El ID del club no coincide",
   "club.informationpopup": "Al cerrar, las fichas del premio volverán a la caja del club. ¿Seguro que quieres cerrar la clasificación?",
+  "trade.member_left": "Un miembro seleccionado salió del club",
+  "club.member_left": "Este miembro salió del club",
   "club.left": "Saliste del club",
   "club.left_chips_recalled": "Saliste del club. Se recuperaron {amount} fichas.",
   "club.level_tip": "Los agentes pueden asignarse como subagentes de los superagentes, y los clubes pueden gestionar más agentes con la función Superagente.\n\nTen en cuenta:\n\nTras asignar un agente como subagente de un superagente, sus datos se seguirán sumando a los del superagente. Antes de asignarlo, revisa los datos del subagente para evitar contarlos dos veces.",

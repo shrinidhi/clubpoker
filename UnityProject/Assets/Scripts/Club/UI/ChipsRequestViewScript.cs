@@ -50,6 +50,34 @@ public class ChipsRequestViewScript : MonoBehaviour
         LoadPendingRequests().Forget();
     }
 
+    // The pool can change while this is open (a member quits and their chips
+    // return to it).
+    private void OnEnable()
+    {
+        ClubContext.OnPoolChipsChanged += RefreshPoolChips;
+        ClubSocketHandler.OnMemberLeft += OnMemberLeft;
+    }
+
+    private void OnDisable()
+    {
+        ClubContext.OnPoolChipsChanged -= RefreshPoolChips;
+        ClubSocketHandler.OnMemberLeft -= OnMemberLeft;
+    }
+
+    // A member who quit may have had a request pending — reload so it can't be
+    // approved for someone no longer in the club.
+    private void OnMemberLeft(ClubMemberLeftPayload payload)
+    {
+        if (payload == null ||
+            !string.Equals(payload.ClubId, ClubContext.ClubId, System.StringComparison.OrdinalIgnoreCase))
+            return;
+
+        // Only if they're in the list — a reload clears the rows while it runs.
+        if (_pendingItems.Exists(r =>
+                string.Equals(r.MemberId, payload.UserId, System.StringComparison.OrdinalIgnoreCase)))
+            LoadPendingRequests().Forget();
+    }
+
     public void RefreshPoolChips()
     {
         AvailableChips_Text.text = ClubContext.PoolChips.ToString("N0");

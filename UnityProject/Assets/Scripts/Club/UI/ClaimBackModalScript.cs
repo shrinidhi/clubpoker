@@ -40,9 +40,47 @@ public class ClaimBackModalScript : MonoBehaviour
         ClaimBackAll_Toggle.onValueChanged.AddListener(OnClaimBackAllChanged);
     }
 
+    private void OnEnable()  => ClubSocketHandler.OnMemberLeft += OnMemberLeft;
+    private void OnDisable() => ClubSocketHandler.OnMemberLeft -= OnMemberLeft;
+
+    // A member in this popup quit the club: take them out so the confirm can't
+    // target them. Nobody left → close; the Trade list behind has already updated.
+    private void OnMemberLeft(ClubMemberLeftPayload payload)
+    {
+        if (payload == null || string.IsNullOrEmpty(payload.UserId) ||
+            !string.Equals(payload.ClubId, ClubContext.ClubId,
+                           System.StringComparison.OrdinalIgnoreCase))
+            return;
+
+        int removed = _selectedMembers.RemoveAll(m =>
+            string.Equals(m.Id, payload.UserId, System.StringComparison.OrdinalIgnoreCase));
+
+        if (removed == 0)
+            return;
+
+        if (_selectedMembers.Count == 0)
+        {
+            gameObject.SetActive(false);
+            if (InformationPrefabScript.Instance != null)
+                InformationPrefabScript.Instance.ShowMessage(Loc.Get("trade.member_left"));
+            return;
+        }
+
+        // Their chips went back to the pool, so they no longer count toward the max.
+        _maxTotal = 0;
+        foreach (var m in _selectedMembers) _maxTotal += m.Chips;
+        MaxClaimBack_Text.text = $"{Loc.Get("max_claim_back")} <color=#FFB800>{_maxTotal:N0}</color>";
+
+        MemberCount_Text.text = "x" + _selectedMembers.Count;
+        RefreshTotal();
+        PopulateMemberList();
+        ShowStatus(Loc.Get("trade.member_left"));
+    }
+
     public void Show(List<ClubMember> members)
     {
-        _selectedMembers = members;
+        // Own copy: the Trade list edits its selection independently.
+        _selectedMembers = new List<ClubMember>(members);
         _amount = 0;
         Amount_InputField.text = "";
         Amount_InputField.interactable = true;
@@ -51,9 +89,9 @@ public class ClaimBackModalScript : MonoBehaviour
 
         // max = sum of all selected members' chips
         _maxTotal = 0;
-        foreach (var m in members) _maxTotal += m.Chips;
+        foreach (var m in _selectedMembers) _maxTotal += m.Chips;
 
-        MemberCount_Text.text = "x" + members.Count;
+        MemberCount_Text.text = "x" + _selectedMembers.Count;
         MaxClaimBack_Text.text = $"{Loc.Get("max_claim_back")} <color=#FFB800>{_maxTotal:N0}</color>";
 
         RefreshTotal();

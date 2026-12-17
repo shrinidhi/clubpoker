@@ -303,6 +303,23 @@ public class ClubMembershipApprovedPayload
     public string Role { get; set; }
 }
 
+/// <summary>club:member_left — a member quit; their club chips went back to the pool.</summary>
+public class ClubMemberLeftPayload
+{
+    [JsonProperty("clubId")]
+    public string ClubId { get; set; }
+
+    [JsonProperty("userId")]
+    public string UserId { get; set; }
+
+    [JsonProperty("chipsRecalled")]
+    public long ChipsRecalled { get; set; }
+
+    // The club's pool after the recall.
+    [JsonProperty("chipPool")]
+    public long ChipPool { get; set; }
+}
+
 public class ClubKickedPayload
 {
     [JsonProperty("clubId")]

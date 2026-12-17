@@ -124,6 +124,7 @@ public class MemberPanelScript : MonoBehaviour
     private void OnEnable()
     {
         ClubSocketHandler.OnMemberOnline += HandleMemberOnline;
+        ClubSocketHandler.OnMemberLeft += HandleMemberLeft;
 
         ++viewVersion;
 
@@ -165,6 +166,22 @@ public class MemberPanelScript : MonoBehaviour
         StopOnlineRefresh();
 
         ClubSocketHandler.OnMemberOnline -= HandleMemberOnline;
+        ClubSocketHandler.OnMemberLeft -= HandleMemberLeft;
+    }
+
+    // A member quit while the list is open: drop their row (and the role counts
+    // with it) without reloading the list.
+    private void HandleMemberLeft(ClubMemberLeftPayload payload)
+    {
+        if (payload == null || string.IsNullOrEmpty(payload.UserId) ||
+            !string.Equals(payload.ClubId, ClubId, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        int removed = allMembers.RemoveAll(m =>
+            string.Equals(m.UserId, payload.UserId, StringComparison.OrdinalIgnoreCase));
+
+        if (removed > 0)
+            GenerateMembers(GetSearchText());
     }
 
     private void SetupFilterOptions()
