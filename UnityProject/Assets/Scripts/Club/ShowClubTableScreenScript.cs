@@ -868,6 +868,11 @@ public class ShowClubTableScreenScript : MonoBehaviour
 
     private void BackButtonOnTap()
     {
+        // In the club scene the same button also leaves for the main menu. Stay
+        // visible: that fade holds a picture of this screen while the menu loads.
+        if (ClubViewController.Instance != null)
+            return;
+
         gameObject.SetActive(false);
     }
 

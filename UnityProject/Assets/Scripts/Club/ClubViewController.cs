@@ -441,7 +441,7 @@ public class ClubViewController : MonoBehaviour
         }
     }
 
-    public void BackToMainMenu() => GameSceneManager.Instance.LoadScene(SCENE_MAIN_MENU);
+    public void BackToMainMenu() => GameSceneManager.Instance.LoadSceneWithFade(SCENE_MAIN_MENU);
 
     // ── Bottom bar slide ──────────────────────────────────────────────────
 

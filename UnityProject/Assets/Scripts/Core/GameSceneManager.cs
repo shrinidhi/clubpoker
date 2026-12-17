@@ -48,7 +48,7 @@ namespace ClubPoker.Core
         }
 
         /// <summary>
-        /// Light hop between small scenes (Login ↔ Register): crossfade, no loading
+        /// Light hop (Login ↔ Register, main menu ↔ lobby / club): crossfade, no loading
         /// screen. The current screen is captured and held on top while the next
         /// scene loads underneath, then dissolves away — no black frame between.
         /// </summary>
@@ -66,6 +66,7 @@ namespace ClubPoker.Core
         private IEnumerator LoadSceneWithFadeAsync(string sceneAddress, float fadeDuration)
         {
             _isLoading = true;
+            float loadStartedAt = Time.realtimeSinceStartup;
 
             // Grab the frame as it is now — must be after rendering finishes.
             yield return new WaitForEndOfFrame();
@@ -85,7 +86,8 @@ namespace ClubPoker.Core
             if (loadHandle.Status == AsyncOperationStatus.Succeeded)
             {
                 _currentSceneInstance = loadHandle.Result;
-                Debug.Log($"[GameSceneManager] Successfully loaded: {sceneAddress}");
+                Debug.Log($"[GameSceneManager] Loaded {sceneAddress} in " +
+                          $"{Time.realtimeSinceStartup - loadStartedAt:0.00}s (fade)");
             }
             else
             {

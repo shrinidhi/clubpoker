@@ -82,7 +82,7 @@ namespace ClubPoker.Lobby
 
         void Club_ButtonOnTap()
         {
-            GameSceneManager.Instance.LoadScene("Scene_MainMenu");
+            GameSceneManager.Instance.LoadSceneWithFade("Scene_MainMenu");
             Club_Button.image.color = new Color32(255, 255, 255, 255);
             Shop_Button.image.color = new Color32(255, 255, 255, 0);
             Mission_Button.image.color = new Color32(255, 255, 255, 0);

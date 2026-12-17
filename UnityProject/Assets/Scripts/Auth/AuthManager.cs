@@ -732,6 +732,8 @@ namespace ClubPoker.Auth
 
             Session = new UserSession();
             Settings = null;
+            _lastClubs = null;
+            _lastClubsPlayerId = null;
 
             SocketManager.Instance.Disconnect();
             Debug.Log("[AuthManager] Logout complete.");
@@ -1265,12 +1267,6 @@ namespace ClubPoker.Auth
                 "/api/auth/self-exclusion",
                 new SelfExclusionRequest { Confirmed = true, VerificationToken = verificationToken }),
                 "Self-exclusion");
-
-        private void RememberClubCount(int count)
-        {
-            _lastClubCount = count;
-            _lastClubCountPlayerId = Session?.Id;
-        }
 
         /// <summary>
         /// True if the player is in any club — self-exclusion is refused (V011)
@@ -1990,22 +1986,53 @@ namespace ClubPoker.Auth
         }
 
 
-        // Club count from the last successful /api/clubs, and whose it is — the home
-        // screen fetches the list anyway, so screens that only need "in a club?"
-        // (self-exclusion) can answer at once instead of waiting on a request.
-        private int? _lastClubCount;
-        private string _lastClubCountPlayerId;
+        // Clubs from the last successful /api/clubs, and whose they are. Memory only:
+        // the home screen shows them at once while it fetches a fresh list, and screens
+        // that only need "in a club?" (self-exclusion) can answer without a request.
+        private List<ClubListData> _lastClubs;
+        private string _lastClubsPlayerId;
+
+        /// <summary>The player's clubs at the last successful club-list fetch this
+        /// session, or null if unknown. For display only — may be out of date.</summary>
+        public IReadOnlyList<ClubListData> LastKnownClubs =>
+            _lastClubsPlayerId != null && _lastClubsPlayerId == Session?.Id
+                ? _lastClubs
+                : null;
 
         /// <summary>How many clubs the player was in at the last successful club-list
         /// fetch this session, or null if unknown. May be out of date — confirm with
         /// <see cref="GetClubsAsync"/>.</summary>
-        public int? LastKnownClubCount =>
-            _lastClubCountPlayerId != null && _lastClubCountPlayerId == Session?.Id
-                ? _lastClubCount
-                : null;
+        public int? LastKnownClubCount => LastKnownClubs?.Count;
 
-        public async UniTask<List<ClubListData>> GetClubsAsync()
+        /// <summary>The player is no longer in this club (removed, quit, disbanded):
+        /// drop it now so the home screen doesn't show it until the next fetch.</summary>
+        public void ForgetClub(string clubId)
         {
+            // A new list, not RemoveAll: the old one may be on screen.
+            _lastClubs = _lastClubs?.FindAll(
+                c => !string.Equals(c.ClubId, clubId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private void RememberClubs(List<ClubListData> clubs, string playerId)
+        {
+            // Logged out or switched account while the request was running.
+            if (playerId == null || playerId != Session?.Id)
+                return;
+
+            _lastClubs = new List<ClubListData>(clubs);
+            _lastClubsPlayerId = playerId;
+        }
+
+        /// <summary>The player's clubs; an empty list if the request failed.</summary>
+        public async UniTask<List<ClubListData>> GetClubsAsync() =>
+            await FetchClubsAsync() ?? new List<ClubListData>();
+
+        /// <summary>The player's clubs, or null if the request failed — for callers
+        /// that must tell "no clubs" from "couldn't load".</summary>
+        public async UniTask<List<ClubListData>> FetchClubsAsync()
+        {
+            string playerId = Session?.Id;
+
             try
             {
                 var response = await ApiClient.Instance
@@ -2014,19 +2041,20 @@ namespace ClubPoker.Auth
                 if (response == null || response.Clubs == null)
                 {
                     Debug.LogWarning("No Clubs Found");
-                    RememberClubCount(0);
-                    return new List<ClubListData>();
+                    var none = new List<ClubListData>();
+                    RememberClubs(none, playerId);
+                    return none;
                 }
 
                 Debug.Log("✅ Clubs Count: " + response.Clubs.Count);
-                RememberClubCount(response.Clubs.Count);
+                RememberClubs(response.Clubs, playerId);
 
                 return response.Clubs;
             }
             catch (Exception e)
             {
                 Debug.LogError("❌ Get Clubs Failed: " + e.Message);
-                return new List<ClubListData>();
+                return null;
             }
         }
 

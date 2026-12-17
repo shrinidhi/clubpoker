@@ -35,6 +35,14 @@ public class ShowClubPanelScript : MonoBehaviour, IBeginDragHandler, IDragHandle
 
     private bool isDragging = false;
     private bool isLoadingClubs = false;
+    private bool reloadQueued = false;
+
+    // A club was tapped and its scene is loading: a late refresh must not rebuild
+    // the cards or point the club socket back at the first club.
+    private bool openingClub = false;
+
+    // The clubs the cards on screen were built from, in card order.
+    private List<ClubListData> shownClubs = new List<ClubListData>();
 
     private Vector2 dragStartPosition;
 
@@ -183,108 +191,72 @@ public class ShowClubPanelScript : MonoBehaviour, IBeginDragHandler, IDragHandle
 
         LoadClubs().Forget();
     }
+    /// <summary>
+    /// Show the player's clubs: the remembered list at once, if there is one, then
+    /// the server's. Cards are rebuilt only if something on them changed.
+    /// </summary>
     public async UniTaskVoid LoadClubs()
     {
         if (isLoadingClubs)
+        {
+            // The running request may have been answered before this change.
+            reloadQueued = true;
             return;
+        }
 
         isLoadingClubs = true;
 
         try
         {
-            ClearClubs();
-
-            List<ClubListData> clubs =
-                await AuthManager.Instance.GetClubsAsync();
-
-            if (clubs == null)
-                clubs = new List<ClubListData>();
-
-            foreach (ClubListData club in clubs)
+            do
             {
-                GameObject obj =
-                    Instantiate(
-                        ClubPrefab,
-                        Club_Content
-                    );
+                reloadQueued = false;
 
-                ClubPrefabScript prefab =
-                    obj.GetComponent<ClubPrefabScript>();
+                IReadOnlyList<ClubListData> known =
+                    AuthManager.Instance.LastKnownClubs;
 
-                Sprite badgeSprite =
-                    GetBadgeSprite(club.Badge);
-
-                prefab.Setup(
-                    club,
-                    badgeSprite,
-                    this
-                );
-
-                clubItems.Add(prefab);
-            }
-
-            if (clubs.Count > 0)
-            {
-                ClubListData firstClub =
-                    clubs[0];
-
-                Debug.Log(
-                    "[ShowClub] Default First Club: " +
-                    firstClub.Name
-                );
-
-                Debug.Log(
-                    "[ShowClub] Default First Club ID: " +
-                    firstClub.ClubId
-                );
-
-                if (ClubSocketHandler.Instance != null)
+                // With nothing on screen yet, an empty remembered list waits for the
+                // server: the player may have just been let into a club.
+                if (known != null &&
+                    (known.Count > 0 || shownClubs.Count > 0) &&
+                    !LooksTheSame(shownClubs, known))
                 {
-                    ClubSocketHandler.Instance.JoinClubPage(
-                        firstClub.ClubId
-                    );
+                    // The fresh list below asks for the table counts.
+                    await ShowClubsAsync(known, loadTables: false);
+                    if (this == null) return;
+                }
+                else if (shownClubs.Count == 0)
+                {
+                    ClearClubs();
+                }
+
+                List<ClubListData> fresh =
+                    await AuthManager.Instance.FetchClubsAsync();
+
+                if (this == null || openingClub) return;
+
+                if (fresh == null)
+                {
+                    // Couldn't load: keep what's on screen, if anything.
+                    if (shownClubs.Count > 0) continue;
+
+                    fresh = new List<ClubListData>();
+                }
+
+                if (shownClubs.Count > 0 && LooksTheSame(shownClubs, fresh))
+                {
+                    for (int i = 0; i < fresh.Count; i++)
+                        clubItems[i].Refresh(fresh[i]);
+
+                    shownClubs = fresh;
                 }
                 else
                 {
-                    Debug.LogWarning(
-                        "[ShowClub] " +
-                        "ClubSocketHandler.Instance is null."
-                    );
+                    await ShowClubsAsync(fresh, loadTables: true);
+                    if (this == null) return;
                 }
             }
-
-            GenerateIndicators();
-
-            await UniTask.DelayFrame(2);
-
-            Canvas.ForceUpdateCanvases();
-
-            if (contentRect != null)
-            {
-                LayoutRebuilder.ForceRebuildLayoutImmediate(
-                    contentRect
-                );
-            }
-
-            Canvas.ForceUpdateCanvases();
-
-            if (JoinAndCreateClub_Panel != null)
-            {
-                JoinAndCreateClub_Panel.SetActive(
-                    clubs.Count == 0
-                );
-            }
-
-
-            currentIndex = 0;
-
-            SetScrollPositionInstant();
-
-            UpdateScrollButtons();
-
-            // Clubs listed are ones the player is already in — "CLUB", not "Join A Club".
-            _hasClubs = clubs.Count > 0;
-            ApplyClubHeader();
+            while (reloadQueued);
         }
         catch (System.Exception e)
         {
@@ -293,8 +265,130 @@ public class ShowClubPanelScript : MonoBehaviour, IBeginDragHandler, IDragHandle
                 e.Message
             );
         }
+        finally
+        {
+            isLoadingClubs = false;
+        }
+    }
 
-        isLoadingClubs = false;
+    // Everything a card draws, in the order the cards are in.
+    private static bool LooksTheSame(
+        IReadOnlyList<ClubListData> a,
+        IReadOnlyList<ClubListData> b)
+    {
+        if (a.Count != b.Count)
+            return false;
+
+        for (int i = 0; i < a.Count; i++)
+        {
+            if (a[i].ClubId != b[i].ClubId ||
+                a[i].Name != b[i].Name ||
+                a[i].ClubCode != b[i].ClubCode ||
+                a[i].Role != b[i].Role ||
+                a[i].IsTableManager != b[i].IsTableManager ||
+                a[i].Badge != b[i].Badge ||
+                a[i].LogoUrl != b[i].LogoUrl)
+                return false;
+        }
+
+        return true;
+    }
+
+    private async UniTask ShowClubsAsync(
+        IReadOnlyList<ClubListData> clubs,
+        bool loadTables)
+    {
+        // Stay on the club the player is looking at if it's still in the list.
+        string centredClubId =
+            shownClubs.Count > 0
+                ? shownClubs[CurrentClubIndex].ClubId
+                : null;
+
+        ClearClubs();
+
+        foreach (ClubListData club in clubs)
+        {
+            GameObject obj =
+                Instantiate(
+                    ClubPrefab,
+                    Club_Content
+                );
+
+            ClubPrefabScript prefab =
+                obj.GetComponent<ClubPrefabScript>();
+
+            prefab.Setup(
+                club,
+                GetBadgeSprite(club.Badge),
+                this,
+                loadTables
+            );
+
+            clubItems.Add(prefab);
+        }
+
+        shownClubs = new List<ClubListData>(clubs);
+
+        currentIndex =
+            Mathf.Max(
+                0,
+                shownClubs.FindIndex(c => c.ClubId == centredClubId)
+            );
+
+        if (clubs.Count > 0)
+        {
+            if (ClubSocketHandler.Instance != null)
+            {
+                ClubSocketHandler.Instance.JoinClubPage(
+                    clubs[0].ClubId
+                );
+            }
+            else
+            {
+                Debug.LogWarning(
+                    "[ShowClub] " +
+                    "ClubSocketHandler.Instance is null."
+                );
+            }
+        }
+
+        GenerateIndicators();
+
+        if (JoinAndCreateClub_Panel != null)
+        {
+            JoinAndCreateClub_Panel.SetActive(
+                clubs.Count == 0
+            );
+        }
+
+        // Clubs listed are ones the player is already in — "CLUB", not "Join A Club".
+        _hasClubs = clubs.Count > 0;
+        ApplyClubHeader();
+
+        UpdateScrollButtons();
+
+        // Place the cards now so they never show stacked on each other, and again
+        // once the layout has settled.
+        SetScrollPositionInstant();
+
+        await UniTask.DelayFrame(2);
+
+        if (this == null) return;
+
+        Canvas.ForceUpdateCanvases();
+
+        if (contentRect != null)
+        {
+            LayoutRebuilder.ForceRebuildLayoutImmediate(
+                contentRect
+            );
+        }
+
+        Canvas.ForceUpdateCanvases();
+
+        // Not under the player's finger, or mid-slide.
+        if (!isDragging && !IsTweenPlaying())
+            SetScrollPositionInstant();
     }
 
     private void GenerateIndicators()
@@ -473,6 +567,7 @@ public class ShowClubPanelScript : MonoBehaviour, IBeginDragHandler, IDragHandle
         scrollTween?.Kill();
 
         clubItems.Clear();
+        shownClubs.Clear();
 
         // Re-measured off the next batch of cards.
         cardWidth = 0f;
@@ -485,9 +580,13 @@ public class ShowClubPanelScript : MonoBehaviour, IBeginDragHandler, IDragHandle
              i >= 0;
              i--)
         {
-            Destroy(
-                Club_Content.GetChild(i).gameObject
-            );
+            // Destroy waits for the end of the frame; detach so the old cards aren't
+            // counted or drawn among the new ones.
+            GameObject card = Club_Content.GetChild(i).gameObject;
+
+            card.SetActive(false);
+            card.transform.SetParent(null, false);
+            Destroy(card);
         }
     }
 
@@ -845,6 +944,8 @@ public class ShowClubPanelScript : MonoBehaviour, IBeginDragHandler, IDragHandle
     public void OnClubSelected(
         ClubListData club)
     {
+        openingClub = true;
+
         Debug.Log("Selected Club: " +club.Name);
         Debug.Log("Club ID: " +club.ClubId);
         Debug.Log("Club Code: " +club.ClubCode);
@@ -855,7 +956,7 @@ public class ShowClubPanelScript : MonoBehaviour, IBeginDragHandler, IDragHandle
         ClubContext.SelectClub(club);
         ClubTablesPrefetch.Start(club.ClubId);   // runs while the scene loads
         {
-            GameSceneManager.Instance.LoadScene(SCENE_CLUB);
+            GameSceneManager.Instance.LoadSceneWithFade(SCENE_CLUB);
         }
     }
 

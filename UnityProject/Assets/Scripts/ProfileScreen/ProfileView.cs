@@ -178,7 +178,7 @@ namespace ClubPoker.UI
         }
         private void OnBackButtonClicked()
         {
-            GameSceneManager.Instance.LoadScene("Scene_MainMenu");
+            GameSceneManager.Instance.LoadSceneWithFade("Scene_MainMenu");
         }
 
         private void OnEditClicked()

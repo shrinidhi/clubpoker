@@ -295,7 +295,7 @@ namespace ClubPoker.UI
         private void OnLobbyTapped()
         {
             if (GameSceneManager.Instance == null) return;
-            GameSceneManager.Instance.LoadScene("Scene_Lobby");
+            GameSceneManager.Instance.LoadSceneWithFade("Scene_Lobby");
         }
 
 

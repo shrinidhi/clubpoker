@@ -215,13 +215,23 @@ public class ClubManager : MonoBehaviour
     public async UniTask DisbandClubAsync(string clubId)
     {
         await _api.Delete<object>($"/api/clubs/{clubId}");
+        ForgetClub(clubId);
     }
 
     /// POST /api/clubs/{clubId}/leave — member quits the club.
     /// Server recalls the member's club chips (see chipsRecalled in the response).
     public async UniTask<LeaveClubResponse> LeaveClubAsync(string clubId)
     {
-        return await _api.Post<LeaveClubResponse>($"/api/clubs/{clubId}/leave", new { });
+        var response = await _api.Post<LeaveClubResponse>($"/api/clubs/{clubId}/leave", new { });
+        ForgetClub(clubId);
+        return response;
+    }
+
+    // Out of the club — the home screen mustn't show it from the remembered list.
+    private static void ForgetClub(string clubId)
+    {
+        if (ClubPoker.Auth.AuthManager.Instance != null)
+            ClubPoker.Auth.AuthManager.Instance.ForgetClub(clubId);
     }
 
     /// GET /api/clubs/{clubId}/tables — live tables (used by the scroll-message picker).

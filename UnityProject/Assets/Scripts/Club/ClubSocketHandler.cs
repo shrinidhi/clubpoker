@@ -485,6 +485,11 @@ public class ClubSocketHandler : MonoBehaviour
         {
             ClubKickedPayload payload =
                 JsonConvert.DeserializeObject<ClubKickedPayload>(json);
+
+            // First, so whoever reloads the club list on OnKicked doesn't show it again.
+            if (AuthManager.Instance != null)
+                AuthManager.Instance.ForgetClub(payload?.ClubId);
+
             InformationPrefabScript.Instance.ShowMessage(Loc.Get("club.removed_from_club"));
             OnKicked?.Invoke(payload);
         }

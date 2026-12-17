@@ -22,10 +22,23 @@ public class ClubPrefabScript : MonoBehaviour
     private List<ClubTableData> clubTables =
         new List<ClubTableData>();
 
+    // Last table count seen per club this run, shown until the fresh one arrives.
+    private static readonly Dictionary<string, int> LastTableCounts =
+        new Dictionary<string, int>();
+
+    /// <summary>Fresher data for the club this card already shows: what a tap opens,
+    /// and the table count. The look is unchanged, so nothing is redrawn.</summary>
+    public void Refresh(ClubListData data)
+    {
+        clubData = data;
+        LoadClubTables(data.ClubId).Forget();
+    }
+
     public void Setup(
         ClubListData data,
         Sprite badgeSprite,
-        ShowClubPanelScript panelScript)
+        ShowClubPanelScript panelScript,
+        bool loadTables = true)
     {
         clubData = data;
         manager = panelScript;
@@ -53,13 +66,22 @@ public class ClubPrefabScript : MonoBehaviour
         Club_Button.onClick.RemoveAllListeners();
         Club_Button.onClick.AddListener(OnClickClub);
 
-        LoadClubTables(data.ClubId).Forget();
+        if (data.ClubId != null && LastTableCounts.TryGetValue(data.ClubId, out int lastCount))
+            MemberCount_Text.text = lastCount.ToString();
+
+        if (loadTables)
+            LoadClubTables(data.ClubId).Forget();
     }
 
     private async UniTaskVoid LoadClubTables(string clubId)
     {
         var tables = await AuthManager.Instance.GetClubTablesAsync(clubId);
         if (tables == null) return;
+
+        LastTableCounts[clubId] = tables.Count;
+
+        // The card can be rebuilt, or the scene left, while the request runs.
+        if (this == null) return;
 
         clubTables = tables;
         MemberCount_Text.text = clubTables.Count.ToString();
