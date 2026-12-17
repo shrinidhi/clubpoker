@@ -761,7 +761,7 @@ public class CreateFriendTable : MonoBehaviour
             MinBuyIn = minBuyIn,
             MaxBuyIn = maxBuyIn,
             Name = tableName,
-            ActionTimeSecs = SelectedActionTime,
+            TurnTimerSeconds = SelectedActionTime,
             GameLength = Mathf.RoundToInt(SelectedGameLengthHours * 60f)
         };
 

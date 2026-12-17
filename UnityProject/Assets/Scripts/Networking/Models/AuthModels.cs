@@ -782,11 +782,15 @@ namespace ClubPoker.Networking.Models
         [JsonProperty("ante")]
         public int Ante { get; set; }
 
-        [JsonProperty("actionTimeSecs")]
-        public int ActionTimeSecs { get; set; }
+        // Seconds per turn. /api/lobby/tables reads turnTimerSeconds — club table
+        // rows call the same setting actionTimeSecs, but this endpoint ignores that
+        // name and every table fell back to the server's 30s. Null → server default.
+        [JsonProperty("turnTimerSeconds", NullValueHandling = NullValueHandling.Ignore)]
+        public int? TurnTimerSeconds { get; set; }
 
-        [JsonProperty("durationMinutes")]
-        public int GameLength { get; set; }
+        // Table length in minutes. Null → not sent, server default.
+        [JsonProperty("durationMinutes", NullValueHandling = NullValueHandling.Ignore)]
+        public int? GameLength { get; set; }
 
         [JsonProperty("straddleEnabled")]
         public bool StraddleEnabled { get; set; }
