@@ -13,7 +13,7 @@ namespace ClubPoker.Game
     {
         public Button Chat_Button;
         public GameObject ChatPanel;
-
+        public GameObject ChatNoti_dot;
         [Header("Side Menu")]
         public Button SideMenu_Button;
         public TableMenuController SideMenu;
@@ -88,6 +88,7 @@ namespace ClubPoker.Game
 
         void Chat_ButtonOnTap()
         {
+            ChatNoti_dot.SetActive(false);
             ChatPanel.SetActive(true);
         }
 

@@ -72,6 +72,8 @@ namespace ClubPoker.Game
         private Coroutine opponentChatCoroutine;
         private const float OPPONENT_CHAT_DISPLAY_TIME = 2f;
 
+        public GameObject NotificationDot;
+
 #if UNITY_ANDROID && !UNITY_EDITOR
         private AndroidJavaObject keyboardDecorView;
         private AndroidJavaObject keyboardContentView;
@@ -96,6 +98,9 @@ namespace ClubPoker.Game
         {
             if (ChatBG != null)
                 ChatBG.gameObject.SetActive(false);
+
+            if (NotificationDot != null)
+                NotificationDot.SetActive(false);
 
             if (Chattext != null)
                 Chattext.text = "";
@@ -452,6 +457,13 @@ namespace ClubPoker.Game
 
             if (!isMyMessage && shouldScroll)
             {
+                if (ChatScreen == null || !ChatScreen.activeInHierarchy)
+                {
+                    if (NotificationDot != null)
+                        NotificationDot.SetActive(true);
+                }
+
+
                 ShowOpponentChat(payload.text);
                 if (PokerTableUI.Instance != null)
                 {
