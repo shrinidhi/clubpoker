@@ -47,6 +47,8 @@ public class BuyInAuthKeyButton : MonoBehaviour
         SetDot(0);
 
         TableContext.OnClubRowChanged += Apply;
+        ClubSocketHandler.OnBuyInRequested += OnBuyInRequested;
+        ClubSocketHandler.OnBuyInRequestUpdated += OnBuyInRequestUpdated;
         Apply();
 
         // The join snapshot may be stale or, after a cold start, missing the
@@ -61,6 +63,8 @@ public class BuyInAuthKeyButton : MonoBehaviour
     private void OnDestroy()
     {
         TableContext.OnClubRowChanged -= Apply;
+        ClubSocketHandler.OnBuyInRequested -= OnBuyInRequested;
+        ClubSocketHandler.OnBuyInRequestUpdated -= OnBuyInRequestUpdated;
 
         _pollCts?.Cancel();
         _pollCts?.Dispose();
@@ -139,6 +143,25 @@ public class BuyInAuthKeyButton : MonoBehaviour
 
             sinceCheck += 0.5f;
         }
+    }
+
+    // A request filed or resolved for this table: update the count now, not at
+    // the next poll. The open list reloads itself.
+    private void OnBuyInRequested(ClubBuyInRequestedPayload payload) =>
+        RefreshIfThisTable(payload?.ClubTableId);
+
+    private void OnBuyInRequestUpdated(ClubBuyInRequestUpdatedPayload payload) =>
+        RefreshIfThisTable(payload?.ClubTableId);
+
+    private void RefreshIfThisTable(string clubTableId)
+    {
+        string rowId = TableContext.Info?.ClubTableRowId;
+
+        if (!ShouldShow || string.IsNullOrEmpty(rowId) ||
+            !string.Equals(clubTableId, rowId, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        RefreshDotAsync().Forget();
     }
 
     private async UniTask RefreshDotAsync()

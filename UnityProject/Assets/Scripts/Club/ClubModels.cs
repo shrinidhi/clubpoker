@@ -303,6 +303,35 @@ public class ClubMembershipApprovedPayload
     public string Role { get; set; }
 }
 
+/// <summary>club:buyin_requested — a player asked to sit at an Auth-Buyin club table.
+/// Sent to whoever approves requests for that table.</summary>
+public class ClubBuyInRequestedPayload
+{
+    [JsonProperty("clubId")] public string ClubId { get; set; }
+
+    // Club table row id — what the buy-in request endpoints take.
+    [JsonProperty("clubTableId")] public string ClubTableId { get; set; }
+
+    // Lobby / game table id.
+    [JsonProperty("tableId")] public string TableId { get; set; }
+
+    [JsonProperty("requestId")] public string RequestId { get; set; }
+    [JsonProperty("playerId")] public string PlayerId { get; set; }
+    [JsonProperty("username")] public string Username { get; set; }
+    [JsonProperty("amount")] public long Amount { get; set; }
+    [JsonProperty("createdAt")] public string CreatedAt { get; set; }
+}
+
+/// <summary>club:buyin_request_updated — a request left the queue.
+/// Status is APPROVED, REJECTED or CANCELLED.</summary>
+public class ClubBuyInRequestUpdatedPayload
+{
+    [JsonProperty("clubId")] public string ClubId { get; set; }
+    [JsonProperty("clubTableId")] public string ClubTableId { get; set; }
+    [JsonProperty("requestId")] public string RequestId { get; set; }
+    [JsonProperty("status")] public string Status { get; set; }
+}
+
 /// <summary>club:member_left — a member quit; their club chips went back to the pool.</summary>
 public class ClubMemberLeftPayload
 {

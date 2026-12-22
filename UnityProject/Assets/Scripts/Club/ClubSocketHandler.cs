@@ -15,6 +15,8 @@ public class ClubSocketHandler : MonoBehaviour
     public static event Action<ClubMembershipApprovedPayload> OnMembershipApproved;
     public static event Action<ClubKickedPayload> OnKicked;
     public static event Action<ClubMemberLeftPayload> OnMemberLeft;
+    public static event Action<ClubBuyInRequestedPayload> OnBuyInRequested;
+    public static event Action<ClubBuyInRequestUpdatedPayload> OnBuyInRequestUpdated;
     public static event Action<ClubTableUpdatedPayload> OnTableUpdated;
     public static event Action<ClubScrollMessagePayload> OnScrollMessage;
     public static event Action<ChipRequestReceivedEvent> OnChipRequestReceived;
@@ -32,6 +34,8 @@ public class ClubSocketHandler : MonoBehaviour
     private const string EVENT_MEMBERSHIP_APPROVED = "club:membership_approved";
     private const string EVENT_KICKED = "club:kicked";
     private const string EVENT_MEMBER_LEFT = "club:member_left";
+    private const string EVENT_BUYIN_REQUESTED = "club:buyin_requested";
+    private const string EVENT_BUYIN_REQUEST_UPDATED = "club:buyin_request_updated";
     private const string EVENT_TABLE_UPDATED = "club:table_updated";
     private const string EVENT_SCROLL_MESSAGE = "club:scroll_message";
     private const string EVENT_ROLE_CHANGE = "club:role_changed";
@@ -117,6 +121,8 @@ public class ClubSocketHandler : MonoBehaviour
             boundSocket.Off(EVENT_MEMBERSHIP_APPROVED);
             boundSocket.Off(EVENT_KICKED);
             boundSocket.Off(EVENT_MEMBER_LEFT);
+            boundSocket.Off(EVENT_BUYIN_REQUESTED);
+            boundSocket.Off(EVENT_BUYIN_REQUEST_UPDATED);
             boundSocket.Off(EVENT_TABLE_UPDATED);
             boundSocket.Off(EVENT_MEMBER_ONLINE);
             boundSocket.Off(EVENT_SCROLL_MESSAGE);
@@ -333,6 +339,8 @@ public class ClubSocketHandler : MonoBehaviour
         SocketManager.Instance.Off(EVENT_MEMBERSHIP_APPROVED);
         SocketManager.Instance.Off(EVENT_KICKED);
         SocketManager.Instance.Off(EVENT_MEMBER_LEFT);
+        SocketManager.Instance.Off(EVENT_BUYIN_REQUESTED);
+        SocketManager.Instance.Off(EVENT_BUYIN_REQUEST_UPDATED);
         SocketManager.Instance.Off(EVENT_TABLE_UPDATED);
         SocketManager.Instance.Off(EVENT_MEMBER_ONLINE);
         SocketManager.Instance.Off(EVENT_SCROLL_MESSAGE);
@@ -354,6 +362,8 @@ public class ClubSocketHandler : MonoBehaviour
         SocketManager.Instance.On(EVENT_MEMBERSHIP_APPROVED, OnMembershipApprovedReceived);
         SocketManager.Instance.On(EVENT_KICKED, OnKickedReceived);
         SocketManager.Instance.On(EVENT_MEMBER_LEFT, OnMemberLeftReceived);
+        SocketManager.Instance.On(EVENT_BUYIN_REQUESTED, OnBuyInRequestedReceived);
+        SocketManager.Instance.On(EVENT_BUYIN_REQUEST_UPDATED, OnBuyInRequestUpdatedReceived);
         SocketManager.Instance.On(EVENT_TABLE_UPDATED, OnTableUpdatedReceived);
         SocketManager.Instance.On(EVENT_SCROLL_MESSAGE, OnScrollMessageReceived);
         SocketManager.Instance.On(EVENT_ROLE_CHANGE, OnRoleChangedReceived);
@@ -479,6 +489,38 @@ public class ClubSocketHandler : MonoBehaviour
             Debug.LogError(
                 "[ClubSocket] membership_approved parse failed: " + e.Message
             );
+        }
+    }
+
+    private void OnBuyInRequestedReceived(string json)
+    {
+        Debug.Log("[ClubSocket] club:buyin_requested => " + json);
+
+        try
+        {
+            var payload = JsonConvert.DeserializeObject<ClubBuyInRequestedPayload>(json);
+            if (payload != null)
+                OnBuyInRequested?.Invoke(payload);
+        }
+        catch (Exception e)
+        {
+            Debug.LogError("[ClubSocket] buyin_requested parse failed: " + e.Message);
+        }
+    }
+
+    private void OnBuyInRequestUpdatedReceived(string json)
+    {
+        Debug.Log("[ClubSocket] club:buyin_request_updated => " + json);
+
+        try
+        {
+            var payload = JsonConvert.DeserializeObject<ClubBuyInRequestUpdatedPayload>(json);
+            if (payload != null)
+                OnBuyInRequestUpdated?.Invoke(payload);
+        }
+        catch (Exception e)
+        {
+            Debug.LogError("[ClubSocket] buyin_request_updated parse failed: " + e.Message);
         }
     }
 

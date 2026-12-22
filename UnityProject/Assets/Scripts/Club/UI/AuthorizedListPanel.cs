@@ -76,6 +76,9 @@ public class AuthorizedListPanel : MonoBehaviour
         SlideIn();
         LoadAsync(silent: false).Forget();
 
+        ClubSocketHandler.OnBuyInRequested += OnBuyInRequested;
+        ClubSocketHandler.OnBuyInRequestUpdated += OnBuyInRequestUpdated;
+
         if (TableContext.IsHost)
             StartPolling();
     }
@@ -83,6 +86,9 @@ public class AuthorizedListPanel : MonoBehaviour
     private void OnDisable()
     {
         StopPolling();
+
+        ClubSocketHandler.OnBuyInRequested -= OnBuyInRequested;
+        ClubSocketHandler.OnBuyInRequestUpdated -= OnBuyInRequestUpdated;
 
         if (_slide != null)
         {
@@ -232,7 +238,29 @@ public class AuthorizedListPanel : MonoBehaviour
             LoadAsync(silent: false).Forget();
     }
 
-    // ── Polling (interim, until the server emits a socket event) ────────────
+    // ── Socket push ─────────────────────────────────────────────────────────
+    // A request filed or resolved for this table: reload the list now instead of
+    // at the next poll. Mid approve/reject the reload that follows it covers this.
+
+    private void OnBuyInRequested(ClubBuyInRequestedPayload payload) =>
+        ReloadIfThisTable(payload?.ClubTableId);
+
+    private void OnBuyInRequestUpdated(ClubBuyInRequestUpdatedPayload payload) =>
+        ReloadIfThisTable(payload?.ClubTableId);
+
+    private void ReloadIfThisTable(string clubTableId)
+    {
+        string rowId = TableContext.Info?.ClubTableRowId;
+
+        if (string.IsNullOrEmpty(rowId) ||
+            !string.Equals(clubTableId, rowId, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        if (_resolving == 0)
+            LoadAsync(silent: true).Forget();
+    }
+
+    // ── Polling (backup for a missed socket event) ──────────────────────────
 
     private void StartPolling()
     {
