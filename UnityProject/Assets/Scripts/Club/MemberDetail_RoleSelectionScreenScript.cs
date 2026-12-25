@@ -381,43 +381,43 @@ public class MemberDetail_RoleSelectionScreenScript : MonoBehaviour
         switch (role)
         {
             case "MANAGER":
-                tracePlayer = true;
-                authorizationRestriction = !currentIsTableManager;
-                sendGift = true;
+                tracePlayer = false;
+                authorizationRestriction = false;// !currentIsTableManager;
+                sendGift = false;
                 deleteMember = true;
                 break;
 
             case "AGENT":
-                tracePlayer = true;
+                tracePlayer = false;
                 authorizationRestriction = true;
                 suspendAccess = true;
                 agentCredit = true;
                 downlineManagement = true;
                 agentData = true;
-                noSpeech = true;
+                noSpeech = false;
                 restrictAccess = true;
-                sendGift = true;
+                sendGift = false;
                 deleteMember = true;
                 break;
 
             case "MEMBER":
-                tracePlayer = true;
-                noSpeech = true;
+                tracePlayer = false;
+                noSpeech = false;
                 restrictAccess = true;
-                sendGift = true;
+                sendGift = false;
                 deleteMember = true;
                 break;
 
             case "SUPER_AGENT":
-                tracePlayer = true;
+                tracePlayer = false;
                 authorizationRestriction = true;
                 suspendAccess = true;
                 agentCredit = true;
                 downlineManagement = true;
                 agentData = true;
-                noSpeech = true;
+                noSpeech = false;
                 restrictAccess = true;
-                sendGift = true;
+                sendGift = false;
                 deleteMember = true;
                 break;
 
@@ -445,6 +445,7 @@ public class MemberDetail_RoleSelectionScreenScript : MonoBehaviour
     {
         if (button != null)
             button.gameObject.SetActive(active);
+
     }
 
     private void SetRoleSelected(Button button, bool isSelected)

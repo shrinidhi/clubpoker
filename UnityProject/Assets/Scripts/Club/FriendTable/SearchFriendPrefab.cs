@@ -35,8 +35,8 @@ public class SearchFriendPrefab : MonoBehaviour
         if (PlayerName != null)
         {
             PlayerName.supportRichText = false;
-            PlayerName.text = data.Username;
-            Nickname.text = "@" + data.Nickname;
+            PlayerName.text = data.Nickname;
+            Nickname.text = "@" + data.Username;
         }
 
         RefreshStatus();
