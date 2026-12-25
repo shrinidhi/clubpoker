@@ -1,5 +1,8 @@
 using ClubPoker.Auth;
+using ClubPoker.Core;
+using ClubPoker.Networking;
 using ClubPoker.Networking.Models;
+using Codice.CM.Common.Tree;
 using Cysharp.Threading.Tasks;
 using System;
 using System.Collections;
@@ -7,8 +10,6 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
-using ClubPoker.Core;
-using ClubPoker.Networking;
 
 public class CareerScreenScript : MonoBehaviour
 {
@@ -169,7 +170,7 @@ public class CareerScreenScript : MonoBehaviour
 
         selectedVariant = "ALL";
         selectedTableScope = TableFilterScope.All;
-
+        UpdateContentHighlights(VariantContent, selectedVariant);
         if (VariantText != null)
             VariantText.text = Loc.Get("all_caps");
 
@@ -918,6 +919,10 @@ public class CareerScreenScript : MonoBehaviour
 
         switch (scope)
         {
+            case TableFilterScope.All:
+                selectedContent = VariantContent;
+                break;
+
             case TableFilterScope.Club:
                 selectedContent = ClubVariantContent;
                 break;
