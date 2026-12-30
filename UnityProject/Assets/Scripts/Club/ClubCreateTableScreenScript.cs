@@ -106,7 +106,7 @@ public class ClubCreateTableScreenScript : MonoBehaviour
     private const int MinAllowedPlayers = 2;
 
     private const int DefaultActionTime = 30;
-    private const int MinActionTime = 8;
+    private const int MinActionTime = 10;
     private const int MaxActionTime = 35;
 
     private const float DefaultGameLengthHours = 1;
